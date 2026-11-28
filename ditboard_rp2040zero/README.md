@@ -75,7 +75,9 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
 - **Command mode:** `<CMD>` (`-.-.-`) followed by one character selects a command
   (`U D L R H E X T N` = up, down, left, right, home, end, delete, tab, enter). These send real USB keys only online;
   labels such as `<UP>` appear only on Serial/OLED. Unknown commands show `<?>` locally and send no USB key.
-  Command mode stays armed across pauses; there is currently no idle timeout. Switching offline/online clears it.
+  Command mode expires if the selector has not started within five estimated dits of `<CMD>`'s final
+  key release. Expiry sends no word space or USB key; the next character is decoded normally.
+  Switching offline/online also clears it.
 - **Special Morse entries:** `-...-` (BT) = newline, eight dits = backspace (removes a character on the
   current display row only). Online, newline and backspace also send Enter and Backspace to the host;
   prosigns `<AR> <KN> <AS>` are shown and typed as literal text. `<SK>` is the offline control, not literal USB text.
@@ -373,8 +375,10 @@ can be missed. Contact bounce lasting longer than the lockout can produce stray 
   **Only marks** feed the estimate; see the confidence rules below.
 - After `<CMD>` the next decoded non-`<CMD>` item normally selects a command; only its first character is used,
   so other prosigns map to `<?>`. `<SK>` always takes the keyboard offline instead. Another `<CMD>` rearms
-  command mode. Pauses do not cancel it, because command mode suppresses the word-space timeout;
-  an offline/online mode transition clears it.
+  command mode. A gap longer than five estimated dits after `<CMD>`'s final release cancels it if no
+  selector has started, even when the next polling pass accepts a key-down edge. Once started within
+  that window, the selector can finish normally. Command mode suppresses word spaces, including on
+  expiry; an offline/online mode transition also clears it.
 
 #### Confidence-based speed adaptation
 
@@ -541,8 +545,6 @@ The quality constants and `PHASE_GAIN` are first guesses.
   whichever application has focus while online. USB enumeration and physical host key delivery still need hardware testing.
 - **Safety gate, not authentication:** `VVV` is a public activation sequence, not a password. Input that decodes
   as three Vs can activate it. Check Serial/OLED decoding if activation fails at an unfamiliar speed.
-- **Command timeout:** there is none while waiting for a selector after `<CMD>`; a pause leaves it armed,
-  but an offline/online transition clears it.
 - **Overflow:** elements beyond the first 15 are dropped silently; the resulting pattern decodes as `?`.
 - **Output backlog:** the eight-event cross-core queue can overflow if output is stalled. Timing continues,
   but lost text/commands cannot be recovered; check the Serial warning and OLED `<OVF>` marker.
@@ -581,7 +583,8 @@ and removes its temporary build files.
 
 Tests cover fresh speed confirmations, bounded updates, long holds, random tapping, 3-48 WPM changes,
 startup synchronization, core ownership, delayed/overflowing snapshots and USB text/command routing.
-They also cover boot-offline behavior, VVV reset rules, SK precedence, exact blue blink intervals,
+They also cover command expiry at word gaps, in-progress selectors, rearming and timer wrap,
+boot-offline behavior, VVV reset rules, SK precedence, exact blue blink intervals,
 pending-key release and session invalidation during queue overflow or rapid reactivation.
 Mocks do not validate physical timing, SDK queue contention or host USB enumeration.
 

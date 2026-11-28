@@ -375,6 +375,80 @@ void testUsbRouting() {
   assert((reports == std::vector<int>{'A',0}));
 }
 
+void testCommandTimeout() {
+  for (float unit : {25000.0f, 80000.0f, 400000.0f}) {
+    resetOnlineFixture();
+    dit = unit;
+    decode("-.-.-");
+    testTime = lastChange + (unsigned long)(5 * dit);
+    loop1();
+    assert(cmdMode && !wordPending);
+    testTime++;
+    loop1();
+    assert(!cmdMode && !wordPending);
+    decode(".");
+    drainOutput();
+    assert(serialText == "E" && (reports == std::vector<int>{'E', 0}));
+  }
+
+  resetOnlineFixture();
+  decode("-.-.-");
+  testTime += (unsigned long)(6 * dit);
+  testKey = LOW;
+  loop1(); // expiry must also work if the next pass is the selector's first edge
+  assert(!cmdMode && sounding);
+  testTime += (unsigned long)dit;
+  testKey = HIGH;
+  loop1();
+  testTime += (unsigned long)(3 * dit);
+  loop1();
+  drainOutput();
+  assert(serialText == "E" && (reports == std::vector<int>{'E', 0}));
+
+  resetOnlineFixture();
+  decode("-.-.-");
+  testTime += (unsigned long)(4 * dit);
+  keyCharacter("..-", (unsigned long)dit); // starts at five dits, finishes much later
+  drainOutput();
+  assert(serialText == "<UP>" && (reports == std::vector<int>{KEY_UP_ARROW, 0}));
+
+  resetOnlineFixture();
+  keyCharacter("-.-.-", 80000);
+  keyCharacter("-.-.-", 80000); // another CMD rearms the window from its final release
+  assert(cmdMode);
+  testTime = lastChange + (unsigned long)(5 * dit);
+  loop1();
+  assert(cmdMode);
+  testTime++;
+  loop1();
+  assert(!cmdMode);
+  drainOutput();
+  assert(serialText.empty() && reports.empty()); // expiry adds no word space or USB key
+
+  resetFixture();
+  testTime = ~0UL - 200000;
+  lastChange = testTime;
+  decode("-.-.-");
+  testTime += (unsigned long)(5 * dit); // unsigned micros() wrap
+  loop1();
+  assert(cmdMode);
+  testTime++;
+  loop1();
+  assert(!cmdMode && !(keyboardEpoch & 1));
+  decode("..-");
+  drainOutput();
+  assert(serialText == "U" && reports.empty());
+
+  resetFixture();
+  decode("-.-.-");
+  setKeyboardOnline(true);
+  assert(!cmdMode);
+  decode(".");
+  drainOutput();
+  assert(serialText.find("<END>") == std::string::npos);
+  assert((reports == std::vector<int>{'E', 0}));
+}
+
 void testOfflineControls() {
   resetFixture();
   keyCharacter("...-", 80000);
@@ -546,9 +620,10 @@ int main() {
   testSpeed();
   testCoreIsolationAndSnapshots();
   testUsbRouting();
+  testCommandTimeout();
   testOfflineControls();
   testOfflineBlink();
   testOfflineBacklog();
   std::cout << "PASS: speed confidence/outliers/random tapping/3-48 WPM changes, "
-               "core isolation, snapshots, USB routing, offline controls/blink/backlog\n";
+               "core isolation, snapshots, USB routing, command timeout, offline controls/blink/backlog\n";
 }
