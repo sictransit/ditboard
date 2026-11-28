@@ -116,14 +116,18 @@ void queue_init(queue_t* queue, size_t size, size_t count) {
 }
 bool queue_try_add(queue_t* queue, const void* element) {
   std::lock_guard<std::mutex> lock(queue->mutex);
-  if (queue->items.size() == queue->capacity) return false;
+  if (queue->items.size() == queue->capacity) {
+    return false;
+  }
   const auto* bytes = static_cast<const uint8_t*>(element);
   queue->items.emplace_back(bytes, bytes + queue->elementSize);
   return true;
 }
 bool queue_try_remove(queue_t* queue, void* element) {
   std::lock_guard<std::mutex> lock(queue->mutex);
-  if (queue->items.empty()) return false;
+  if (queue->items.empty()) {
+    return false;
+  }
   memcpy(element, queue->items.front().data(), queue->elementSize);
   queue->items.pop_front();
   return true;
@@ -146,43 +150,43 @@ void resetFixture() {
   usbKeyHead = usbKeyCount = 0;
   usbKeyDown = false;
   displayEdgeCount = 0;
-  displayDit = 80000;
-  displayError = Q_GOOD;
+  displayDitUs = 80000;
+  displayPhaseErrorDits = Q_GOOD;
   memset(lines, 0, sizeof lines);
   curLine = col = 0;
   dirty = 0;
   testCore = 1;
-  last = HIGH;
-  lastChange = testTime;
-  dit = 80000;
-  n = 0;
-  wordPending = cmdMode = false;
-  activationVs = 0;
+  lastKeyLevel = HIGH;
+  lastEdgeUs = testTime;
+  ditUs = 80000;
+  symbolLength = 0;
+  pendingWordSpace = awaitingCommandSelector = false;
+  consecutiveOfflineVs = 0;
   keyboardEpoch = 0;
   offlineBlinkT = testTime;
   offlineBlueOn = true;
   pixelOn = false;
   pixelRgb = 0;
-  haveAnchor = active = false;
-  qErr = Q_GOOD;
+  haveAnchor = referenceActive = false;
+  phaseError = Q_GOOD;
   edgeCount = edgeHead = 0;
   resetSpeedEvidence();
 }
 
 void feedSpeed(float target, int count, bool jitter = false) {
   for (int i = 0; i < count; i++) {
-    float previous = dit;
+    float previous = ditUs;
     float factor = jitter ? 1.0f + (i % 5 - 2) * 0.025f : 1.0f;
     adaptSpeed((unsigned long)(target * (i % 2 ? 3 : 1) * factor));
-    assert(fabsf(dit - previous) <= previous * 0.03001f);
-    assert(dit >= 25000 && dit <= 400000);
+    assert(fabsf(ditUs - previous) <= previous * 0.03001f);
+    assert(ditUs >= 25000 && ditUs <= 400000);
   }
 }
 
 void decode(const char* pattern) {
   testCore = 1;
-  strcpy(sym, pattern);
-  n = (int)strlen(pattern);
+  strcpy(morseSymbol, pattern);
+  symbolLength = (int)strlen(pattern);
   flushChar();
 }
 
@@ -226,36 +230,40 @@ void keyCharacter(const char* pattern, unsigned long unit) {
 void testSpeed() {
   resetFixture();
   feedSpeed(120000, 23);
-  assert(dit == 80000); // three confirmations must use fresh windows
+  assert(ditUs == 80000); // three confirmations must use fresh windows
   feedSpeed(120000, 1);
-  assert(dit > 80000);
+  assert(ditUs > 80000);
   feedSpeed(120000, 120);
-  assert(fabsf(dit - 120000) < 100);
+  assert(fabsf(ditUs - 120000) < 100);
 
   for (float target : {60000.0f, 200000.0f, 25000.0f, 400000.0f}) {
     resetFixture();
-    qErr = 1; // a genuine speed change must not be gated by poor quality
+    phaseError = 1; // a genuine speed change must not be gated by poor quality
     feedSpeed(target, 160);
-    assert(fabsf(dit - target) / target < 0.01f);
+    assert(fabsf(ditUs - target) / target < 0.01f);
   }
   resetFixture();
   feedSpeed(60000, 160, true);
-  assert(fabsf(dit - 60000) / 60000 < 0.025f);
+  assert(fabsf(ditUs - 60000) / 60000 < 0.025f);
 
   resetFixture();
   feedSpeed(120000, 30);
-  float beforeOutlier = dit;
+  float beforeOutlier = ditUs;
   adaptSpeed(1000000);
-  assert(dit == beforeOutlier);
+  assert(ditUs == beforeOutlier);
 
   resetFixture();
   feedSpeed(80000, 32);
   adaptSpeed(1000000);
-  assert(dit == 80000);
-  for (int i = 0; i < 100; i++) adaptSpeed(5000);
-  assert(dit == 80000);
-  for (int i = 0; i < 100; i++) adaptSpeed(1000000);
-  assert(dit == 80000); // ambiguous single-length marks cannot set a new speed
+  assert(ditUs == 80000);
+  for (int i = 0; i < 100; i++) {
+    adaptSpeed(5000);
+  }
+  assert(ditUs == 80000);
+  for (int i = 0; i < 100; i++) {
+    adaptSpeed(1000000);
+  }
+  assert(ditUs == 80000); // ambiguous single-length marks cannot set a new speed
 
   for (uint32_t seed = 1; seed <= 6; seed++) {
     resetFixture();
@@ -264,7 +272,7 @@ void testSpeed() {
       random = random * 1664525u + 1013904223u;
       adaptSpeed(4000 + random % 1200000);
     }
-    assert(fabsf(dit - 80000) / 80000 < 0.05f);
+    assert(fabsf(ditUs - 80000) / 80000 < 0.05f);
   }
 
   resetFixture();
@@ -273,28 +281,39 @@ void testSpeed() {
   testKey = LOW;
   haveAnchor = true;
   loop1();
-  assert(speedCount == 0 && speedConfirm == 0 && dit == 80000);
+  assert(speedCount == 0 && speedConfirm == 0 && ditUs == 80000);
 
   resetFixture();
-  for (int i = 0; i < 80; i++) keyCharacter(".-", 400000);
-  assert(fabsf(dit - 400000) / 400000 < 0.025f);
+  for (int i = 0; i < 80; i++) {
+    keyCharacter(".-", 400000);
+  }
+  assert(fabsf(ditUs - 400000) / 400000 < 0.025f);
 }
 
 void testCoreIsolationAndSnapshots() {
   resetOnlineFixture();
   int transfers = displayTransfers;
-  for (int i = 0; i < 20; i++) keyCharacter(".-", 80000);
+  for (int i = 0; i < 20; i++) {
+    keyCharacter(".-", 80000);
+  }
   assert(displayTransfers == transfers && serialText.empty() && reports.empty());
   assert(outputDropped.load() == 12 && outputQueue.items.size() == OUTPUT_N);
-  assert(dit == 80000 && n == 0);
-  unsigned long latestKeyTime = lastChange;
+  assert(ditUs == 80000 && symbolLength == 0);
+  unsigned long latestKeyTime = lastEdgeUs;
   drainOutput();
   assert(serialText.find("dropped events: 12") != std::string::npos);
   int presses = 0;
-  for (int key : reports) if (key) { assert(key == 'A'); presses++; }
+  for (int key : reports) {
+    if (key) {
+      assert(key == 'A');
+      presses++;
+    }
+  }
   assert(presses == OUTPUT_N);
   assert(displayEdgeCount == EDGE_N && displayEdges[EDGE_N - 1].t < latestKeyTime);
-  for (int i = 1; i < displayEdgeCount; i++) assert(displayEdges[i - 1].t < displayEdges[i].t);
+  for (int i = 1; i < displayEdgeCount; i++) {
+    assert(displayEdges[i - 1].t < displayEdges[i].t);
+  }
 
   resetOnlineFixture();
   edges[0] = {123456, 123450, 80000, true};
@@ -302,11 +321,11 @@ void testCoreIsolationAndSnapshots() {
   edgeHead = 1;
   postOutput("A", false, true, true);
   edges[0].t = 999999;
-  dit = 120000;
-  qErr = 1;
+  ditUs = 120000;
+  phaseError = 1;
   testTime += 2000000;
   drainOutput();
-  assert(displayEdges[0].t == 123456 && displayDit == 80000 && displayError == Q_GOOD);
+  assert(displayEdges[0].t == 123456 && displayDitUs == 80000 && displayPhaseErrorDits == Q_GOOD);
 }
 
 void testUsbRouting() {
@@ -320,7 +339,7 @@ void testUsbRouting() {
     assert(reports.empty());
     drainOutput();
     assert((reports == std::vector<int>{keys[i], 0}));
-    assert(!wordPending && !cmdMode);
+    assert(!pendingWordSpace && !awaitingCommandSelector);
   }
   resetOnlineFixture();
   decode("-.-.-");
@@ -343,8 +362,8 @@ void testUsbRouting() {
   for (int i = 0; i < 2; i++) {
     resetOnlineFixture();
     decode(controlPatterns[i]);
-    assert(!wordPending);
-    testTime += (unsigned long)(6 * dit);
+    assert(!pendingWordSpace);
+    testTime += (unsigned long)(6 * ditUs);
     loop1();
     drainOutput();
     assert((reports == std::vector<int>{controlKeys[i], 0}));
@@ -352,8 +371,8 @@ void testUsbRouting() {
 
   resetOnlineFixture();
   decode(".-");
-  assert(wordPending);
-  testTime += (unsigned long)(6 * dit);
+  assert(pendingWordSpace);
+  testTime += (unsigned long)(6 * ditUs);
   loop1();
   drainOutput();
   assert((reports == std::vector<int>{'A', 0, ' ', 0}));
@@ -378,14 +397,14 @@ void testUsbRouting() {
 void testCommandTimeout() {
   for (float unit : {25000.0f, 80000.0f, 400000.0f}) {
     resetOnlineFixture();
-    dit = unit;
+    ditUs = unit;
     decode("-.-.-");
-    testTime = lastChange + (unsigned long)(5 * dit);
+    testTime = lastEdgeUs + (unsigned long)(5 * ditUs);
     loop1();
-    assert(cmdMode && !wordPending);
+    assert(awaitingCommandSelector && !pendingWordSpace);
     testTime++;
     loop1();
-    assert(!cmdMode && !wordPending);
+    assert(!awaitingCommandSelector && !pendingWordSpace);
     decode(".");
     drainOutput();
     assert(serialText == "E" && (reports == std::vector<int>{'E', 0}));
@@ -393,48 +412,48 @@ void testCommandTimeout() {
 
   resetOnlineFixture();
   decode("-.-.-");
-  testTime += (unsigned long)(6 * dit);
+  testTime += (unsigned long)(6 * ditUs);
   testKey = LOW;
   loop1(); // expiry must also work if the next pass is the selector's first edge
-  assert(!cmdMode && sounding);
-  testTime += (unsigned long)dit;
+  assert(!awaitingCommandSelector && sounding);
+  testTime += (unsigned long)ditUs;
   testKey = HIGH;
   loop1();
-  testTime += (unsigned long)(3 * dit);
+  testTime += (unsigned long)(3 * ditUs);
   loop1();
   drainOutput();
   assert(serialText == "E" && (reports == std::vector<int>{'E', 0}));
 
   resetOnlineFixture();
   decode("-.-.-");
-  testTime += (unsigned long)(4 * dit);
-  keyCharacter("..-", (unsigned long)dit); // starts at five dits, finishes much later
+  testTime += (unsigned long)(4 * ditUs);
+  keyCharacter("..-", (unsigned long)ditUs); // starts at five dits, finishes much later
   drainOutput();
   assert(serialText == "<UP>" && (reports == std::vector<int>{KEY_UP_ARROW, 0}));
 
   resetOnlineFixture();
   keyCharacter("-.-.-", 80000);
   keyCharacter("-.-.-", 80000); // another CMD rearms the window from its final release
-  assert(cmdMode);
-  testTime = lastChange + (unsigned long)(5 * dit);
+  assert(awaitingCommandSelector);
+  testTime = lastEdgeUs + (unsigned long)(5 * ditUs);
   loop1();
-  assert(cmdMode);
+  assert(awaitingCommandSelector);
   testTime++;
   loop1();
-  assert(!cmdMode);
+  assert(!awaitingCommandSelector);
   drainOutput();
   assert(serialText.empty() && reports.empty()); // expiry adds no word space or USB key
 
   resetFixture();
   testTime = ~0UL - 200000;
-  lastChange = testTime;
+  lastEdgeUs = testTime;
   decode("-.-.-");
-  testTime += (unsigned long)(5 * dit); // unsigned micros() wrap
+  testTime += (unsigned long)(5 * ditUs); // unsigned micros() wrap
   loop1();
-  assert(cmdMode);
+  assert(awaitingCommandSelector);
   testTime++;
   loop1();
-  assert(!cmdMode && !(keyboardEpoch & 1));
+  assert(!awaitingCommandSelector && !(keyboardEpoch & 1));
   decode("..-");
   drainOutput();
   assert(serialText == "U" && reports.empty());
@@ -442,7 +461,7 @@ void testCommandTimeout() {
   resetFixture();
   decode("-.-.-");
   setKeyboardOnline(true);
-  assert(!cmdMode);
+  assert(!awaitingCommandSelector);
   decode(".");
   drainOutput();
   assert(serialText.find("<END>") == std::string::npos);
@@ -478,23 +497,23 @@ void testOfflineControls() {
   resetFixture();
   decode("...-");
   decode("...-");
-  assert(!(keyboardEpoch & 1) && activationVs == 2);
-  testTime += (unsigned long)(6 * dit);
+  assert(!(keyboardEpoch & 1) && consecutiveOfflineVs == 2);
+  testTime += (unsigned long)(6 * ditUs);
   testCore = 1;
   loop1();
   decode("...-");
-  assert(!(keyboardEpoch & 1) && activationVs == 1);
+  assert(!(keyboardEpoch & 1) && consecutiveOfflineVs == 1);
   decode(".-");
-  assert(activationVs == 0);
+  assert(consecutiveOfflineVs == 0);
   decode("...-");
   decode("...-");
   decode("...-");
-  assert((keyboardEpoch & 1) && !wordPending && !cmdMode);
+  assert((keyboardEpoch & 1) && !pendingWordSpace && !awaitingCommandSelector);
   // Drain old offline events only after activation: none may leak into USB.
   drainOutput();
   assert(reports.empty() && usbKeyCount == 0);
   testCore = 1;
-  testTime += (unsigned long)(6 * dit);
+  testTime += (unsigned long)(6 * ditUs);
   loop1();
   drainOutput();
   assert(reports.empty()); // no leading word space from the activation signal
@@ -508,7 +527,7 @@ void testOfflineControls() {
   decode("...-.-"); // SK takes precedence even when command mode is pending
   decode(".-");
   drainOutput();
-  assert(!(keyboardEpoch & 1) && !cmdMode);
+  assert(!(keyboardEpoch & 1) && !awaitingCommandSelector);
   assert((reports == std::vector<int>{'V',0,'V',0,'V',0}));
   assert(serialText.find("<SK>A") != std::string::npos);
 
@@ -516,10 +535,10 @@ void testOfflineControls() {
   decode("...-");
   decode("...-");
   testCore = 1;
-  testTime += (unsigned long)(6 * dit);
+  testTime += (unsigned long)(6 * ditUs);
   testKey = LOW;
   loop1(); // a word gap also resets the prefix if no key-up pass observed it
-  assert(activationVs == 0 && sounding);
+  assert(consecutiveOfflineVs == 0 && sounding);
 }
 
 void testOfflineBlink() {
@@ -538,7 +557,7 @@ void testOfflineBlink() {
 
   resetFixture();
   testTime = ~0UL - 500000;
-  lastChange = offlineBlinkT = testTime;
+  lastEdgeUs = offlineBlinkT = testTime;
   updatePixel(testTime, true);
   testTime += 999999; // crosses the unsigned micros() wrap
   loop1();
@@ -551,9 +570,9 @@ void testOfflineBlink() {
   assert(pixelRgb == 255);
 
   // Keying/poor quality cannot replace the blue indicator while offline.
-  qErr = 1;
-  active = true;
-  anchorT = testTime;
+  phaseError = 1;
+  referenceActive = true;
+  referenceAnchorUs = testTime;
   anchorDown = true;
   updatePixel(testTime, true);
   assert(pixelRgb == 255);
@@ -565,7 +584,7 @@ void testOfflineBlink() {
   assert(pixelRgb == 255);
   testTime += 11000000; // still blinks after the reference's idle timeout
   loop1();
-  assert(!active && pixelRgb == 0);
+  assert(!referenceActive && pixelRgb == 0);
   testTime += 1000000;
   loop1();
   assert(pixelRgb == 255);
@@ -579,7 +598,9 @@ void testOfflineBacklog() {
   assert(usbKeyDown);
   queueKey('Y');
   testCore = 1;
-  for (int i = 0; i < OUTPUT_N; i++) postOutput("A", false, false, true);
+  for (int i = 0; i < OUTPUT_N; i++) {
+    postOutput("A", false, false, true);
+  }
   decode("...-.-"); // shutdown must work even if its output event is dropped
   assert(!(keyboardState.load() & 1));
   testCore = 0;
@@ -597,7 +618,9 @@ void testOfflineBacklog() {
   testCore = 0;
   queueKey('Y');
   testCore = 1;
-  for (int i = 0; i < OUTPUT_N; i++) postOutput("A", false, false, true);
+  for (int i = 0; i < OUTPUT_N; i++) {
+    postOutput("A", false, false, true);
+  }
   decode("...-.-");
   decode("...-");
   decode("...-");
