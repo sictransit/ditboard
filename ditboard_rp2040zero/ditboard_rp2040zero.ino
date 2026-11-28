@@ -677,6 +677,13 @@ void flushChar() {
   auto it = MORSE.find(sym);
   const char* out = (it != MORSE.end()) ? it->second : "?";
   bool special = false;
+  bool printable = *out != 0;
+  for (const char* p = out; *p; p++) {
+    if (*p < ' ' || *p > '~') {
+      printable = false;
+      break;
+    }
+  }
 
   if (!strcmp(out, "<SK>")) {
     setKeyboardOnline(false);
@@ -707,7 +714,7 @@ void flushChar() {
   }
 
   n = 0;
-  wordPending = !special;          // commands and mode controls have no trailing USB word space
+  wordPending = !special && printable;
 }
 
 void setup() {

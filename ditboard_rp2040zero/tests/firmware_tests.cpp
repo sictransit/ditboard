@@ -338,6 +338,26 @@ void testUsbRouting() {
   assert((reports == std::vector<int>{'A',0,' ',0,KEY_RETURN,0,KEY_BACKSPACE,0,
                                      '<',0,'A',0,'R',0,'>',0}));
 
+  const char* controlPatterns[] = {"-...-", "........"};
+  const int controlKeys[] = {KEY_RETURN, KEY_BACKSPACE};
+  for (int i = 0; i < 2; i++) {
+    resetOnlineFixture();
+    decode(controlPatterns[i]);
+    assert(!wordPending);
+    testTime += (unsigned long)(6 * dit);
+    loop1();
+    drainOutput();
+    assert((reports == std::vector<int>{controlKeys[i], 0}));
+  }
+
+  resetOnlineFixture();
+  decode(".-");
+  assert(wordPending);
+  testTime += (unsigned long)(6 * dit);
+  loop1();
+  drainOutput();
+  assert((reports == std::vector<int>{'A', 0, ' ', 0}));
+
   resetOnlineFixture();
   decode(".-");
   testCore = 0;
