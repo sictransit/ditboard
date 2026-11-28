@@ -9,8 +9,8 @@ sends navigation/editing keys as a USB keyboard ("HID"), while Serial and the OL
 It **starts offline**, with a slow blue blink and no USB keystrokes. Key `VVV` in one word to go online;
 key the prosign `<SK>` (`...-.-`) to go offline again.
 
-This document is self-contained: purpose, hardware, wiring, how the firmware works, the design
-decisions, the limitations and the things to check. The same drawing and the firmware are in this folder:
+This document describes the hardware, firmware, limitations and troubleshooting. The schematic and
+firmware are in this folder:
 
 - `ditboard_rp2040zero.ino`: the firmware (one file, heavily commented)
 - `ditboard_rp2040zero_schematic.png`: the circuit diagram
@@ -75,7 +75,9 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
 - **Command mode:** `<CMD>` (`-.-.-`) followed by one character selects a command
   (`U D L R H E X T N` = up, down, left, right, home, end, delete, tab, enter). These send real USB keys only online;
   labels such as `<UP>` appear only on Serial/OLED. Unknown commands show `<?>` locally and send no USB key.
-  Command mode stays armed across pauses; there is currently no idle timeout. Switching offline/online clears it.
+  Command mode expires if the selector has not started within five estimated dits of `<CMD>`'s final
+  key release. Expiry sends no word space or USB key; the next character is decoded normally.
+  Switching offline/online also clears it.
 - **Special Morse entries:** `-...-` (BT) = newline, eight dits = backspace (removes a character on the
   current display row only). Online, newline and backspace also send Enter and Backspace to the host;
   prosigns `<AR> <KN> <AS>` are shown and typed as literal text. `<SK>` is the offline control, not literal USB text.
@@ -130,10 +132,6 @@ key should have been down*, and it leaves room for three text rows.
 | 3.3 V | 3V3 pad | OLED supply |
 | 5 V | 5V pad | buzzer supply (USB 5 V) |
 
-The pad names are printed on the board. Any edge GPIO would do; these were chosen arbitrarily. To use other
-pins, change the constants at the top of the sketch (I²C pins must form a valid I²C0 pair: SDA on GP0, 4, 8
-or 12 and SCL on GP1, 5, 9 or 13; I²C1 pairs would need `Wire1`).
-
 ### Parts list
 
 | Ref | Value | Role |
@@ -164,8 +162,6 @@ or 12 and SCL on GP1, 5, 9 or 13; I²C1 pairs would need `Wire1`).
 - With the classic key on a **mono** plug the ring is grounded by the plug, so the ring input reads LOW all the
   time. That is harmless today (the firmware ignores the ring) and useful later: ring LOW at idle means
   "straight key", ring HIGH at idle means "paddles" once its pull-up is enabled.
-- Some paddles are wired the other way round (tip = dah). Swap them in software, or swap the wires.
-- Jacks differ in pin order and in switch contacts; check yours against the T / R / S labels in the schematic.
 
 **Firmware work still to do:** enable the ring pull-up and read the input, detect straight key vs paddles
 from its idle level, and add iambic keying (timed dits and dahs, squeeze handling). The decoder and the quality
@@ -173,62 +169,34 @@ coach would then follow the generated elements instead of the raw key timing.
 
 ---
 
-## 5. Why these protection parts, and why no debounce capacitor
+## 5. Jack input protection
 
-- **R4 + C3 and R5 + C4** (330 Ω in series, 10 nF to GND on each jack input) protect the pins from static
-  through a handled cable and filter RF pick-up from a nearby transmitter. With the internal pull-up
-  (tens of kΩ), 10 nF gives a time constant of a few hundred microseconds. This is small relative to
-  a dit, but is not zero and can affect the observed edge timing.
-- **No large debounce capacitor.** Debouncing is done in software (§10.2); a big capacitor would skew the press and
-  release times that the coach measures.
+**R4 + C3 and R5 + C4** (330 Ω in series, 10 nF to GND on each jack input) protect the pins from static
+through a handled cable and filter RF pick-up from a nearby transmitter. With the internal pull-up
+(tens of kΩ), 10 nF gives a time constant of a few hundred microseconds. This is small relative to
+a dit, but is not zero and can affect the observed edge timing. Debouncing is done in software (§9.2).
 
 ---
 
 ## 6. The buzzer stage
 
-The buzzer is a magnetic one (a coil measuring 15.2 Ω, not a piezo disc). A GPIO pin can supply only a few mA
-(4 mA by default, 12 mA at most), so a transistor switches the coil:
-
-```
-                        +5V (5V pad)
-                        |
-                 [R1 68 Ω, ½ W]
-                        |
-           +------------+-----------+
-           |                        |
-      BZ1 coil (15.2 Ω)          D1 1N4148
-           |                    (cathode up)
-           |                        |
-           +------------+-----------+
-                        |
-                        C
- GP15 --[R3 1k]--+------B Q1 BC337
-                 |      E
-             [R2 100k]  |
-                 |      |
-                GND    GND
-```
+The buzzer is magnetic, with a coil measuring 15.2 Ω. Q1 switches the coil from GP15; see the schematic
+for the circuit.
 
 | Part | Value | Why |
 |---|---|---|
-| Q1 | BC337 (or 2N2222 / 2N3904) | NPN low-side switch; handles a few hundred mA with a 2-3 mA base current |
+| Q1 | BC337 | NPN low-side switch |
 | R3 | 1 kΩ | base current of about (3.3 V - 0.75 V) / 1 kΩ = 2.5 mA, within the pin's default 4 mA |
 | R2 | 100 kΩ | keeps Q1 off while the GPIO floats during reset and boot |
-| D1 | 1N4148 | absorbs the coil's voltage spike when Q1 turns off; cathode to buzzer + after R1, anode to the collector |
+| D1 | 1N4148 | absorbs the coil's voltage spike when Q1 turns off |
 | R1 | 68 Ω as built, ½ W | sets the volume and limits the coil current |
 
-- **Pinouts differ.** The BC337 is C-B-E, the 2N2222 and 2N3904 are E-B-C (flat side towards you, leads down).
-  Check the datasheet of the exact part you use. The 2N2907 is a PNP transistor and is not suitable here.
 - **Why 5 V:** the buzzer is rated 1.5-15 V, so 5 V is well inside its range, and taking the supply from the 5 V
   pad keeps the coil's current pulses off the small 3.3 V regulator that feeds the RP2040 and the OLED. The 5 V
   comes straight from USB, so the board must be powered over USB.
 - **Currents (estimates, 5 V, saturated transistor, Vce about 0.2-0.3 V):** with R1 = 68 Ω the coil gets roughly
-  57 mA at full voltage, and about half that on average at 600 Hz. Lower R1 for more volume;
-  keep it at 22 Ω or more (about 130 mA peak), which also keeps the USB draw and the heat in the coil modest. R1
-  dissipates up to about 0.25 W while the transistor is on, so use a ½ W part (a ¼ W part is borderline).
-- **Why a magnetic buzzer needs the transistor:** driven directly through a series resistor from a GPIO it only
-  sounds weak (a 470 Ω resistor was too quiet, 22 Ω acceptable), and a bare 15 Ω coil on a pin would try to draw
-  more than the pin is designed for.
+  57 mA at full voltage, and about half that on average at 600 Hz. R1 dissipates up to about 0.25 W
+  while the transistor is on; the fitted part is rated ½ W.
 - **Idle level of GP15 must be LOW.** A HIGH level would energise the coil continuously. R2 covers reset and boot;
   during normal running `noTone()` should leave the pin LOW. Measure GP15 with a meter when the key is up; if it
   is not 0 V, add `digitalWrite(BUZZER, LOW)` after `noTone()` in the sketch.
@@ -237,56 +205,14 @@ The buzzer is a magnetic one (a coil measuring 15.2 Ω, not a piezo disc). A GPI
 
 ## 7. Supply and decoupling
 
-- **C1 (100 nF) at the OLED** and **C2 (10 µF) on the 3.3 V rail**: a small ceramic supplies fast current
-  spikes right at the module (it has to sit at the module's VCC/GND pins, not at the board); the larger
-  capacitor covers slower swings. Most OLED modules carry their own small capacitors, so C1 is cheap insurance,
-  more important with long jumper wires.
+- **C1 (100 nF) at the OLED** and **C2 (10 µF) on the 3.3 V rail** supply fast current spikes and
+  cover slower swings, respectively.
 - **C5 (47 µF)** on the 5 V rail near the buzzer smooths its current pulses.
 - The RGB LED is on the board and needs no external supply wiring.
 
 ---
 
-## 8. Building it
-
-### Lead colours
-
-| Lead colour | Signal | From (RP2040-Zero pad) | To |
-|---|---|---|---|
-| black | GND | GND | OLED GND, Q1 emitter, R2, jack sleeve |
-| red | +5 V | 5V pad | buzzer + (through R1) |
-| orange | +3.3 V | 3V3 | OLED VCC |
-| blue | SDA | GP4 | OLED SDA |
-| yellow | SCL | GP5 | OLED SCL |
-| purple | buzzer drive | GP15 (through R3, 1 kΩ) | Q1 base |
-| brown | buzzer - | Q1 collector | buzzer - |
-| green | tip (key / dit) | GP14 (through R4, 330 Ω) | jack tip |
-| white | ring (dah) | GP13 (through R5, 330 Ω) | jack ring |
-
-The colours are a suggestion: keep 5 V and 3.3 V visibly different (some modules tolerate 5 V, others do not),
-use the same colour at both ends of each wire, and do not rely on red against green alone as a clue (red-green
-colour blindness).
-
-### Wire and connectors
-
-- **Stranded wire** for everything in the finished box, especially the key cable (it gets handled): it survives
-  bending and vibration, whereas solid wire work-hardens and breaks at the bend. Silicone-insulated 26-28 AWG
-  (about 0.1-0.15 mm²) is easy to route for signals; use 24 AWG for GND and 5 V if the runs are long.
-- **Solid wire** only for breadboard prototyping.
-- Pre-tin stranded ends that go onto a solder joint. Do not pre-tin ends that are crimped (Dupont) or
-  screwed into a terminal: solder under a crimp or a screw loosens over time.
-- **Strain relief** where the key cable enters the box: a clamp or a knot just inside, so a tug pulls on the
-  clamp and not on the solder joint. This matters more than solid versus stranded.
-- The board has castellated edges: for prototyping, buy the version with pin headers. USB-C is much sturdier than
-  micro-USB, but still support the cable so the connector is not levered.
-
-### Before first power-up
-
-Use a multimeter in continuity mode: GND, 5 V and 3.3 V go where they should, and the 5 V and 3.3 V wires do not
-touch each other. Check the transistor's pinout against its datasheet.
-
----
-
-## 9. Software setup
+## 8. Software setup
 
 1. Arduino IDE with the Arduino-Pico core by Earle F. Philhower, III (add the board index URL
    `https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json` under
@@ -320,9 +246,9 @@ The sketch folder must be named like the file: `ditboard_rp2040zero\ditboard_rp2
 
 ---
 
-## 10. How the firmware works
+## 9. How the firmware works
 
-### 10.1 Architecture
+### 9.1 Architecture
 
 ```
  key (GP14) ---> Core 1: setup1() / loop1()
@@ -354,7 +280,7 @@ This keeps shutdown effective even if its display event is dropped, and prevents
 online session leaking through a rapid offline/online cycle.
 Globals, the Morse table, queue storage and core stacks are initialized at start-up.
 
-### 10.2 Debounce
+### 9.2 Debounce
 
 After an accepted edge, further changes are ignored until more than `DEBOUNCE_US` (3 ms) has elapsed.
 Outside that lockout, a change is accepted and timestamped when polled, without an additional settling delay.
@@ -362,7 +288,7 @@ A level change during the lockout is accepted later only if the new level is sti
 can be missed. Contact bounce lasting longer than the lockout can produce stray edges. If you see stray
 `E` or `I` characters, raise the constant to about 5 ms before adding hardware.
 
-### 10.3 Decoding
+### 9.3 Decoding
 
 - A mark longer than 2 dits is a dah, otherwise a dit (midpoint of 1 and 3).
 - Dots and dashes accumulate in `sym[]` (max 15 elements; extras are dropped silently). The truncated
@@ -373,8 +299,10 @@ can be missed. Contact bounce lasting longer than the lockout can produce stray 
   **Only marks** feed the estimate; see the confidence rules below.
 - After `<CMD>` the next decoded non-`<CMD>` item normally selects a command; only its first character is used,
   so other prosigns map to `<?>`. `<SK>` always takes the keyboard offline instead. Another `<CMD>` rearms
-  command mode. Pauses do not cancel it, because command mode suppresses the word-space timeout;
-  an offline/online mode transition clears it.
+  command mode. A gap longer than five estimated dits after `<CMD>`'s final release cancels it if no
+  selector has started, even when the next polling pass accepts a key-down edge. Once started within
+  that window, the selector can finish normally. Command mode suppresses word spaces, including on
+  expiry; an offline/online mode transition also clears it.
 
 #### Confidence-based speed adaptation
 
@@ -395,7 +323,7 @@ This uses ten times the longest supported dit, rather than the current dit, so a
 normal character gaps do not continually reset acquisition. Gaps never supply speed samples.
 Repeated single-length marks are ambiguous (slow dits or faster dahs) and cannot establish a new speed.
 
-### 10.4 The dit train (keying quality)
+### 9.4 The dit train (keying quality)
 
 The idea: imagine a sine wave whose period is two dits. The key should go **down** when the wave goes negative
 and **up** when it goes positive again. A dit lasts half a period; a dah one and a half periods.
@@ -422,10 +350,8 @@ then compares the edge with that class's expected time; it does not search arbit
 3. quality `qErr` = running average of |e| (0.8 old + 0.2 new)
 4. **phase loop:** the anchor moves by `PHASE_GAIN` (25 %) of the clipped error, at most 0.25 dit per edge
 
-Step 4 is the important design choice. A rigid reference would retain accumulated phase offsets; a
-reference that follows fully (gain 1) follows the actual edge when the error is within the clipping range.
-Larger errors still have bounded corrections. At 25 % the reference tracks slow drift and speed changes,
-while rushing, dragging and uneven spacing remain visible as phase error.
+At 25 % the reference tracks slow drift and speed changes, while rushing, dragging and uneven spacing
+remain visible as phase error. Larger errors have bounded corrections.
 
 The first key-down after a pause longer than `PAUSE_DITS` (10 dits) **locks** the phase: the anchor is set to that
 edge and nothing is scored for it.
@@ -433,7 +359,7 @@ edge and nothing is scored for it.
 **Quality display:** `qErr` ≤ 0.10 dit is "good" (green, Q 100 %), ≥ 0.40 dit is "bad" (red, Q 0 %), linear in
 between.
 
-### 10.5 The RGB LED
+### 9.5 The RGB LED
 
 Offline, the LED blinks **blue for one second, then off for one second**, independent of keying, quality and
 reference timeouts. It does not show quality colours until `VVV` activates the keyboard. `<SK>` immediately
@@ -447,11 +373,9 @@ but continues its independent blue blink offline.
 NeoPixel output runs on core 1. The installed library uses RP2040 PIO and briefly masks that core's
 interrupts while feeding it; `show()` can also wait for the LED's latch interval. Calls are avoided unless
 the on/off state changes or the colour needs refreshing. These costs are library-dependent and unmeasured.
-The brightness is capped at 40 of 255: the LED is close to your eyes and bright. It is on the board itself,
-so the box needs a window or a light pipe over it. If red and
-green look swapped, change `NEO_GRB` to `NEO_RGB`.
+The brightness is capped at 40 of 255. If red and green look swapped, change `NEO_GRB` to `NEO_RGB`.
 
-### 10.6 The OLED
+### 9.6 The OLED
 
 The display is driven in **full-buffer** mode, but sent in pieces:
 
@@ -469,7 +393,7 @@ live-reference speed update between edges.
 
 ---
 
-## 11. Tunable constants
+## 10. Tunable constants
 
 | Constant | Default | Effect |
 |---|---|---|
@@ -497,33 +421,10 @@ The quality constants and `PHASE_GAIN` are first guesses.
 
 ---
 
-## 12. Design decisions and why
-
-| Decision | Reason | Alternative rejected |
-|---|---|---|
-| Quality against a partly-following reference | catches drift, rushing and dragging; matches the "sine wave" mental model | scoring each element against ideal 1:3:7 ratios in isolation (blind to drift) |
-| Confident speed from mixed marks only | erratic keying should reduce quality, not drag WPM down; fresh confirmations avoid reusing accidental patterns | updating speed from every mark or from gaps |
-| Dedicated polling core | isolates key timing from USB, Serial and I2C work with clear ownership | shared single-core polling; interrupt capture remains a possible refinement |
-| Copied events in a bounded SDK queue | no races on decoder/display state and no wait for output capacity | shared mutable globals or blocking output from the timing core |
-| Boot-offline keyboard gate with session tokens | requires deliberate activation; mode changes invalidate queued HID input without relying on queue space | always-on keyboard or a boolean gate that can replay stale events after reactivation |
-| One display page per core 0 pass | keeps USB output responsive without delaying core 1 | one big `sendBuffer()` |
-| Trace snapshot after each character | retains the decoded character's timing even when output is delayed | rendering from mutable live decoder state |
-| Compact trace: key lane + thin reference strip | frees 8 px for a third text row (50 % more characters) while still showing misalignment | two full-height lanes; a dotted overlay (noisy on a 1-bit 128×64 display, needs XOR drawing) |
-| Edge history in a ring buffer | retains key timestamps and per-edge reference values for the trace | reconstructing the reference afterwards |
-| Software debounce (lockout) | no extra settling wait outside the lockout; short transitions during it can be lost or deferred | a large RC debounce filter on the key line |
-| `tone()` for the sidetone | Arduino-Pico uses PIO for the waveform; start/stop still have processing costs | bit-banging the pin in `loop1()` |
-| `std::map` Morse table | readable, easy to extend | switch/if chains |
-| Sidetone switched before slow work | the sound should never lag the key | updating display first |
-| Transistor-driven magnetic buzzer from 5 V | the coil needs far more current than a pin can give; keeps pulses off the 3.3 V regulator | driving it from a GPIO through a resistor (weak) |
-| Onboard RGB LED as quality indicator | no external part, no 5 V wiring, no level issue | external NeoPixel |
-| Stereo jack with two inputs | one socket takes a straight key (mono plug) or paddles (stereo plug) | separate sockets |
-
----
-
-## 13. Known limitations and things to know
+## 11. Known limitations and things to know
 
 - **Straight key only for now.** The ring input is wired but not read; there is no iambic logic yet.
-- **Timing jitter:** USB and I2C run on the other core and no longer directly stall key polling. Core 1 still
+- **Timing jitter:** USB and I2C run on the other core and do not directly stall key polling. Core 1 still
   has local processing costs (speed fitting, feedback and short queue copies), and both cores share memory/flash
   resources. Interrupt capture could further reduce timestamp jitter; actual timing needs hardware measurement.
 - **Library costs:** the installed `tone()`/`noTone()` implementation allocates/frees tone state and claims/releases
@@ -541,8 +442,6 @@ The quality constants and `PHASE_GAIN` are first guesses.
   whichever application has focus while online. USB enumeration and physical host key delivery still need hardware testing.
 - **Safety gate, not authentication:** `VVV` is a public activation sequence, not a password. Input that decodes
   as three Vs can activate it. Check Serial/OLED decoding if activation fails at an unfamiliar speed.
-- **Command timeout:** there is none while waiting for a selector after `<CMD>`; a pause leaves it armed,
-  but an offline/online transition clears it.
 - **Overflow:** elements beyond the first 15 are dropped silently; the resulting pattern decodes as `?`.
 - **Output backlog:** the eight-event cross-core queue can overflow if output is stalled. Timing continues,
   but lost text/commands cannot be recovered; check the Serial warning and OLED `<OVF>` marker.
@@ -567,7 +466,7 @@ The quality constants and `PHASE_GAIN` are first guesses.
 | No sidetone | transistor pinout, buzzer polarity and diode direction, 5 V wire, R3/R2 values |
 | Buzzer always on or warm | GP15 not idling LOW (see §6), Q1 pinout wrong |
 | RGB LED red and green swapped | change `NEO_GRB` to `NEO_RGB` |
-| RGB LED too bright or hidden | brightness constant; add a window or light pipe in the box |
+| RGB LED too bright or hidden | brightness constant and LED visibility |
 | First characters wrong at the start | speed estimate has not adapted yet (starts at 15 WPM) |
 | Speed does not follow repeated dits/dahs | send mixed marks consistently; acquisition needs at least 24 marks |
 | `<OVF>` appears on the OLED | output core fell behind; some text/commands were dropped |
@@ -581,13 +480,14 @@ and removes its temporary build files.
 
 Tests cover fresh speed confirmations, bounded updates, long holds, random tapping, 3-48 WPM changes,
 startup synchronization, core ownership, delayed/overflowing snapshots and USB text/command routing.
-They also cover boot-offline behavior, VVV reset rules, SK precedence, exact blue blink intervals,
+They also cover command expiry at word gaps, in-progress selectors, rearming and timer wrap,
+boot-offline behavior, VVV reset rules, SK precedence, exact blue blink intervals,
 pending-key release and session invalidation during queue overflow or rapid reactivation.
 Mocks do not validate physical timing, SDK queue contention or host USB enumeration.
 
 ---
 
-## 14. Next steps
+## 12. Next steps
 
 - **Paddles:** read the ring input, detect the plug type from its idle level, add iambic keying; make the coach follow
   the generated elements.
@@ -599,11 +499,11 @@ Mocks do not validate physical timing, SDK queue contention or host USB enumerat
 
 ---
 
-## 15. Files
+## 13. Files
 
 | File | Contents |
 |---|---|
 | `ditboard_rp2040zero.ino` | firmware: decoder/speed/feedback on core 1; queued USB/Serial/display output on core 0 |
 | `tests\firmware_tests.cpp` / `tests\run-tests.ps1` | host regressions and Windows C++ test runner |
-| `ditboard_rp2040zero_schematic.png` | circuit diagram: stereo jack, buzzer stage on 5 V, lead colours, parts list |
+| `ditboard_rp2040zero_schematic.png` | as-built circuit diagram and parts list |
 | `README.md` | this document |

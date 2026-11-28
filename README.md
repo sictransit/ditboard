@@ -4,5 +4,5 @@ A straight-key Morse USB keyboard with a "dit train" keying coach, built around
 the Waveshare RP2040-Zero.
 
 See the [project documentation](ditboard_rp2040zero/README.md) for hardware,
-wiring, firmware setup, and host regression tests. The sketch stays in the
+firmware setup, and host regression tests. The sketch stays in the
 `ditboard_rp2040zero` folder to match its `.ino` filename, as required by Arduino.

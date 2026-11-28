@@ -172,7 +172,7 @@ float dit = 80000;                 // us; speed estimate, starts at 15 WPM, adap
 char sym[16];                      // dots/dashes of the character being keyed
 int n = 0;                         // elements in sym[] (max 15, extra elements are dropped)
 bool wordPending = false;          // a character was just decoded: a word space may follow
-bool cmdMode = false;              // awaiting a command selector; no idle timeout
+bool cmdMode = false;              // awaiting a command selector until a word gap
 int activationVs = 0;
 unsigned int keyboardEpoch = 0;    // core 1: odd = online, even = offline
 std::atomic<unsigned int> keyboardState{0};
@@ -795,6 +795,7 @@ void loop1() {
       tone(BUZZER, TONE_HZ);              // sound first, slow stuff after
       anchorDown = true;
       if (d > 5 * dit) activationVs = 0;
+      if (n == 0 && d > 5 * dit) cmdMode = false;
       if (!haveAnchor || d > PAUSE_DITS * SPEED_MAX_DIT) resetSpeedEvidence();
       if (!haveAnchor || d > PAUSE_DITS * dit) {   // new phrase: lock the phase here
         anchorT = now;
@@ -828,8 +829,8 @@ void loop1() {
     else if (wordPending && d > 5 * dit) {              // end of word
       postOutput(" ", false, false, true);
       wordPending = false;
-      cmdMode = false;                    // normal word ended; pending commands suppress wordPending
     }
+    if (cmdMode && n == 0 && d > 5 * dit) cmdMode = false;
     if (d > 5 * dit) activationVs = 0;
     if (active && d > PAUSE_DITS * dit) { // reference stops; offline blue blink continues
       active = false;
