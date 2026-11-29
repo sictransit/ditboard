@@ -816,6 +816,17 @@ void testPaddles() {
   testTime += DEBOUNCE_US;
   loop1();
   assert(!paddleMode);
+
+  // Generated mark and gap timing use unsigned elapsed time across micros() wrap.
+  startPaddles();
+  testTime = ~0UL - 100000;
+  lastEdgeUs = testTime;
+  testTime += 3 * 80000;
+  loop1();
+  assert(!sounding);
+  testTime += 80000;
+  loop1();
+  assert(sounding && paddleDah);
 }
 
 int main() {
@@ -834,5 +845,5 @@ int main() {
   testOfflineBacklog();
   testPaddles();
   std::cout << "PASS: speed confidence/outliers/random tapping/3-48 WPM changes, "
-               "core isolation, snapshots, USB routing, command timeout, offline controls/blink/backlog\n";
+               "core isolation, snapshots, USB routing, command timeout, offline controls/blink/backlog, paddles\n";
 }

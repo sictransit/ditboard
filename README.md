@@ -1,6 +1,6 @@
 # DitBoard
 
-A straight-key Morse USB keyboard with a "dit train" keying coach, built around
+A straight-key or paddle Morse USB keyboard with a "dit train" keying coach, built around
 the Waveshare RP2040-Zero.
 
 See the [project documentation](ditboard_rp2040zero/README.md) for hardware,
