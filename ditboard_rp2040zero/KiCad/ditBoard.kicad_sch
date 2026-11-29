@@ -3218,7 +3218,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "Buzzer"
+		(property "Value" "KY-006 Buzzer"
 			(at 123.19 124.4599 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3481,7 +3481,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "4bbfdfc1-4a8b-4db1-aa3a-088d553d4ba8")
-		(property "Reference" "#PWR06"
+		(property "Reference" "#PWR01"
 			(at 100.33 151.13 0)
 			(hide yes)
 			(show_name no)
@@ -3541,7 +3541,7 @@
 		(instances
 			(project "ditBoard"
 				(path "/c1689967-ab40-4372-85c2-51d1698eaea0"
-					(reference "#PWR06")
+					(reference "#PWR01")
 					(unit 1)
 				)
 			)
@@ -3559,7 +3559,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "55766ee1-2991-43d5-a5e9-ee35e792599a")
-		(property "Reference" "#PWR012"
+		(property "Reference" "#PWR02"
 			(at 114.3 110.49 0)
 			(hide yes)
 			(show_name no)
@@ -3619,7 +3619,7 @@
 		(instances
 			(project "ditBoard"
 				(path "/c1689967-ab40-4372-85c2-51d1698eaea0"
-					(reference "#PWR012")
+					(reference "#PWR02")
 					(unit 1)
 				)
 			)
@@ -3872,7 +3872,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "6ab5e1fe-2401-46d4-9854-0c286c339d0f")
-		(property "Reference" "#PWR015"
+		(property "Reference" "#PWR08"
 			(at 133.35 52.07 0)
 			(hide yes)
 			(show_name no)
@@ -3932,7 +3932,7 @@
 		(instances
 			(project "ditBoard"
 				(path "/c1689967-ab40-4372-85c2-51d1698eaea0"
-					(reference "#PWR015")
+					(reference "#PWR08")
 					(unit 1)
 				)
 			)
@@ -3950,7 +3950,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "72c13563-f6b0-48ec-9ecd-b07bd6c59d55")
-		(property "Reference" "R3"
+		(property "Reference" "R1"
 			(at 102.87 126.9999 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4014,7 +4014,7 @@
 		(instances
 			(project "ditBoard"
 				(path "/c1689967-ab40-4372-85c2-51d1698eaea0"
-					(reference "R3")
+					(reference "R1")
 					(unit 1)
 				)
 			)
@@ -4114,8 +4114,8 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "83935f12-7fbd-4892-9a6c-d62edce0c907")
-		(property "Reference" "U2"
-			(at 148.59 66.04 0)
+		(property "Reference" "U1"
+			(at 148.59 63.5 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -4124,8 +4124,8 @@
 				)
 			)
 		)
-		(property "Value" ""
-			(at 149.86 93.98 0)
+		(property "Value" "RP2040 Zero"
+			(at 148.59 66.04 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -4239,7 +4239,7 @@
 		(instances
 			(project "ditBoard"
 				(path "/c1689967-ab40-4372-85c2-51d1698eaea0"
-					(reference "U2")
+					(reference "U1")
 					(unit 1)
 				)
 			)
@@ -4256,8 +4256,8 @@
 		(in_pos_files yes)
 		(dnp no)
 		(uuid "8717ab79-c34d-4677-96ad-25df54ca98b3")
-		(property "Reference" "U1"
-			(at 190.754 87.376 0)
+		(property "Reference" "U2"
+			(at 190.754 87.122 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -4267,8 +4267,8 @@
 				(justify left)
 			)
 		)
-		(property "Value" "OLED"
-			(at 190.246 89.662 0)
+		(property "Value" "SH1106 OLED"
+			(at 190.754 89.662 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -4326,7 +4326,7 @@
 		(instances
 			(project "ditBoard"
 				(path "/c1689967-ab40-4372-85c2-51d1698eaea0"
-					(reference "U1")
+					(reference "U2")
 					(unit 1)
 				)
 			)
@@ -4414,7 +4414,7 @@
 	)
 	(symbol
 		(lib_id "power:+3V3")
-		(at 194.31 71.12 0)
+		(at 195.58 71.12 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -4424,8 +4424,8 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "8b8375f0-421d-4321-a95c-b74f27f95959")
-		(property "Reference" "#PWR03"
-			(at 194.31 74.93 0)
+		(property "Reference" "#PWR015"
+			(at 195.58 74.93 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4436,7 +4436,7 @@
 			)
 		)
 		(property "Value" "+3V3"
-			(at 194.31 66.04 0)
+			(at 195.58 66.04 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -4446,7 +4446,7 @@
 			)
 		)
 		(property "Footprint" ""
-			(at 194.31 71.12 0)
+			(at 195.58 71.12 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4457,7 +4457,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 194.31 71.12 0)
+			(at 195.58 71.12 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4468,7 +4468,7 @@
 			)
 		)
 		(property "Description" "Power symbol creates a global label with name \"+3V3\""
-			(at 194.31 71.12 0)
+			(at 195.58 71.12 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4484,7 +4484,7 @@
 		(instances
 			(project "ditBoard"
 				(path "/c1689967-ab40-4372-85c2-51d1698eaea0"
-					(reference "#PWR03")
+					(reference "#PWR015")
 					(unit 1)
 				)
 			)
@@ -4502,7 +4502,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "941024de-7be0-494f-a9df-b52546a1aa2b")
-		(property "Reference" "#PWR017"
+		(property "Reference" "#PWR04"
 			(at 118.11 52.07 0)
 			(hide yes)
 			(show_name no)
@@ -4562,7 +4562,7 @@
 		(instances
 			(project "ditBoard"
 				(path "/c1689967-ab40-4372-85c2-51d1698eaea0"
-					(reference "#PWR017")
+					(reference "#PWR04")
 					(unit 1)
 				)
 			)
@@ -4580,7 +4580,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "947f8169-8d1c-4528-85fe-482a85a1f97c")
-		(property "Reference" "C2"
+		(property "Reference" "C1"
 			(at 128.27 49.9109 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4644,7 +4644,7 @@
 		(instances
 			(project "ditBoard"
 				(path "/c1689967-ab40-4372-85c2-51d1698eaea0"
-					(reference "C2")
+					(reference "C1")
 					(unit 1)
 				)
 			)
@@ -4662,7 +4662,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "97f23fd7-60e5-4dd1-b625-d4c234d513ea")
-		(property "Reference" "R1"
+		(property "Reference" "R3"
 			(at 116.84 111.7599 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4726,7 +4726,7 @@
 		(instances
 			(project "ditBoard"
 				(path "/c1689967-ab40-4372-85c2-51d1698eaea0"
-					(reference "R1")
+					(reference "R3")
 					(unit 1)
 				)
 			)
@@ -4744,7 +4744,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "99540743-51f2-44cd-b73f-263c8b5c0061")
-		(property "Reference" "#PWR09"
+		(property "Reference" "#PWR012"
 			(at 175.26 151.13 0)
 			(hide yes)
 			(show_name no)
@@ -4804,7 +4804,7 @@
 		(instances
 			(project "ditBoard"
 				(path "/c1689967-ab40-4372-85c2-51d1698eaea0"
-					(reference "#PWR09")
+					(reference "#PWR012")
 					(unit 1)
 				)
 			)
@@ -4822,7 +4822,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "9996dfd7-901e-48bc-88f9-9fb8bdaba14d")
-		(property "Reference" "#PWR04"
+		(property "Reference" "#PWR03"
 			(at 114.3 151.13 0)
 			(hide yes)
 			(show_name no)
@@ -4882,7 +4882,7 @@
 		(instances
 			(project "ditBoard"
 				(path "/c1689967-ab40-4372-85c2-51d1698eaea0"
-					(reference "#PWR04")
+					(reference "#PWR03")
 					(unit 1)
 				)
 			)
@@ -4900,7 +4900,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "a2a6e18e-24fd-44f7-a8b7-ce89536d3715")
-		(property "Reference" "C5"
+		(property "Reference" "C2"
 			(at 142.24 49.9109 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4964,7 +4964,7 @@
 		(instances
 			(project "ditBoard"
 				(path "/c1689967-ab40-4372-85c2-51d1698eaea0"
-					(reference "C5")
+					(reference "C2")
 					(unit 1)
 				)
 			)
@@ -4982,7 +4982,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "a32ae5b2-f484-4791-8832-6d3a30caa934")
-		(property "Reference" "#PWR07"
+		(property "Reference" "#PWR013"
 			(at 181.61 74.93 0)
 			(hide yes)
 			(show_name no)
@@ -5042,7 +5042,7 @@
 		(instances
 			(project "ditBoard"
 				(path "/c1689967-ab40-4372-85c2-51d1698eaea0"
-					(reference "#PWR07")
+					(reference "#PWR013")
 					(unit 1)
 				)
 			)
@@ -5140,7 +5140,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "b467c209-001e-4d88-a34e-9d2db9c0e326")
-		(property "Reference" "#PWR014"
+		(property "Reference" "#PWR06"
 			(at 124.46 62.23 0)
 			(hide yes)
 			(show_name no)
@@ -5200,7 +5200,7 @@
 		(instances
 			(project "ditBoard"
 				(path "/c1689967-ab40-4372-85c2-51d1698eaea0"
-					(reference "#PWR014")
+					(reference "#PWR06")
 					(unit 1)
 				)
 			)
@@ -5218,7 +5218,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "b7fce8ed-c5d6-40fa-b19a-a3d2174212bf")
-		(property "Reference" "#PWR013"
+		(property "Reference" "#PWR09"
 			(at 138.43 52.07 0)
 			(hide yes)
 			(show_name no)
@@ -5278,7 +5278,7 @@
 		(instances
 			(project "ditBoard"
 				(path "/c1689967-ab40-4372-85c2-51d1698eaea0"
-					(reference "#PWR013")
+					(reference "#PWR09")
 					(unit 1)
 				)
 			)
@@ -5296,7 +5296,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "bb789358-b8a5-400e-9e3d-7a56b4f17244")
-		(property "Reference" "#PWR08"
+		(property "Reference" "#PWR014"
 			(at 181.61 101.6 0)
 			(hide yes)
 			(show_name no)
@@ -5356,7 +5356,7 @@
 		(instances
 			(project "ditBoard"
 				(path "/c1689967-ab40-4372-85c2-51d1698eaea0"
-					(reference "#PWR08")
+					(reference "#PWR014")
 					(unit 1)
 				)
 			)
@@ -5374,7 +5374,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "bc1a9714-38b2-4035-b9cf-aba368d345bd")
-		(property "Reference" "#PWR02"
+		(property "Reference" "#PWR011"
 			(at 158.75 151.13 0)
 			(hide yes)
 			(show_name no)
@@ -5434,7 +5434,7 @@
 		(instances
 			(project "ditBoard"
 				(path "/c1689967-ab40-4372-85c2-51d1698eaea0"
-					(reference "#PWR02")
+					(reference "#PWR011")
 					(unit 1)
 				)
 			)
@@ -5442,7 +5442,7 @@
 	)
 	(symbol
 		(lib_id "Device:C")
-		(at 194.31 74.93 0)
+		(at 195.58 74.93 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -5452,8 +5452,8 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "c4e56338-4f04-4c23-b4d7-c18c6a3038d4")
-		(property "Reference" "C1"
-			(at 198.12 73.6599 0)
+		(property "Reference" "C5"
+			(at 199.39 73.6599 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -5464,7 +5464,7 @@
 			)
 		)
 		(property "Value" "100n"
-			(at 198.12 76.1999 0)
+			(at 199.39 76.1999 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -5475,7 +5475,7 @@
 			)
 		)
 		(property "Footprint" ""
-			(at 195.2752 78.74 0)
+			(at 196.5452 78.74 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -5486,7 +5486,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 194.31 74.93 0)
+			(at 195.58 74.93 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -5497,7 +5497,7 @@
 			)
 		)
 		(property "Description" "Unpolarized capacitor"
-			(at 194.31 74.93 0)
+			(at 195.58 74.93 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -5516,7 +5516,7 @@
 		(instances
 			(project "ditBoard"
 				(path "/c1689967-ab40-4372-85c2-51d1698eaea0"
-					(reference "C1")
+					(reference "C5")
 					(unit 1)
 				)
 			)
@@ -5606,7 +5606,7 @@
 	)
 	(symbol
 		(lib_id "power:GND")
-		(at 194.31 78.74 0)
+		(at 195.58 78.74 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -5616,8 +5616,8 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "d776af53-a9d9-4cb3-879d-9b0c81048443")
-		(property "Reference" "#PWR011"
-			(at 194.31 85.09 0)
+		(property "Reference" "#PWR016"
+			(at 195.58 85.09 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -5628,7 +5628,7 @@
 			)
 		)
 		(property "Value" "GND"
-			(at 194.31 83.82 0)
+			(at 195.58 83.82 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -5638,7 +5638,7 @@
 			)
 		)
 		(property "Footprint" ""
-			(at 194.31 78.74 0)
+			(at 195.58 78.74 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -5649,7 +5649,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 194.31 78.74 0)
+			(at 195.58 78.74 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -5660,7 +5660,7 @@
 			)
 		)
 		(property "Description" "Power symbol creates a global label with name \"GND\" , ground"
-			(at 194.31 78.74 0)
+			(at 195.58 78.74 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -5676,7 +5676,7 @@
 		(instances
 			(project "ditBoard"
 				(path "/c1689967-ab40-4372-85c2-51d1698eaea0"
-					(reference "#PWR011")
+					(reference "#PWR016")
 					(unit 1)
 				)
 			)
@@ -5694,7 +5694,7 @@
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "d8dc7ef0-78cf-4925-882e-6a7cd51c8629")
-		(property "Reference" "#PWR016"
+		(property "Reference" "#PWR07"
 			(at 129.54 88.9 0)
 			(hide yes)
 			(show_name no)
@@ -5755,7 +5755,7 @@
 		(instances
 			(project "ditBoard"
 				(path "/c1689967-ab40-4372-85c2-51d1698eaea0"
-					(reference "#PWR016")
+					(reference "#PWR07")
 					(unit 1)
 				)
 			)
