@@ -12,7 +12,8 @@ key the prosign `<SK>` (`...-.-`) to go offline again.
 This document describes the hardware, firmware, limitations and troubleshooting. The schematic and
 firmware are in this folder:
 
-- `ditboard_rp2040zero.ino`: the firmware (one file, heavily commented)
+- `ditboard_rp2040zero.ino`: the Arduino firmware entry point
+- `morse_table.h`: the ordered Morse-pattern lookup table used by the firmware and help legend
 - `ditboard_rp2040zero_schematic.png`: the circuit diagram
 
 The PNG schematic is the authoritative **as-built hardware reference**. Component references and

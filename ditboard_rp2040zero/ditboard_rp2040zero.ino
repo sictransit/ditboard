@@ -24,6 +24,7 @@
 #include <string>
 #include <atomic>
 #include <pico/util/queue.h>
+#include "morse_table.h"
 
 bool core1_separate_stack = true;  // retain an 8 KB stack on each core
 std::atomic<bool> outputReady{false};
@@ -55,32 +56,6 @@ void led(bool on) {
     digitalWrite(LED_PIN, on ? HIGH : LOW);
   }
 }
-
-// ---- Morse table: dots and dashes -> text ----
-// Letters, digits and common punctuation. Prosigns are returned as readable text such
-// as "<AR>". Three entries are special:
-//   "-...-"    (BT)             -> "\n"   newline
-//   "........" (8 dits, error)  -> "\b"   backspace
-//   "-.-.-"    (CT / KA)        -> "<CMD>" enters command mode: the NEXT character
-//                                           selects a command (see sendCommand()).
-// <SK> (...-.-) always returns the keyboard offline, even in command mode.
-// Keep declaration order for the help legend.
-const struct {
-  const char* pattern;
-  const char* text;
-} MORSE[] = {
-  {".-","A"},{"-...","B"},{"-.-.","C"},{"-..","D"},{".","E"},{"..-.","F"},
-  {"--.","G"},{"....","H"},{"..","I"},{".---","J"},{"-.-","K"},{".-..","L"},
-  {"--","M"},{"-.","N"},{"---","O"},{".--.","P"},{"--.-","Q"},{".-.","R"},
-  {"...","S"},{"-","T"},{"..-","U"},{"...-","V"},{".--","W"},{"-..-","X"},
-  {"-.--","Y"},{"--..","Z"},
-  {"-----","0"},{".----","1"},{"..---","2"},{"...--","3"},{"....-","4"},
-  {".....","5"},{"-....","6"},{"--...","7"},{"---..","8"},{"----.","9"},
-  {".-.-.-","."},{"--..--",","},{"..--..","?"},{"-..-.","/"},{"-....-","-"},
-  {".-.-.","<AR>"},{"...-.-","<SK>"},{"-.--.","<KN>"},{".-...","<AS>"},
-  {"-...-","\n"},{"........","\b"},
-  {"-.-.-","<CMD>"},
-};
 
 // ---- decoder state (core 1 only) ----
 bool lastKeyLevel = HIGH;        // last accepted key level, HIGH = key up

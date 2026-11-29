@@ -5,6 +5,8 @@ try {
     $sketchPath = Join-Path (Split-Path $PSScriptRoot -Parent) 'ditboard_rp2040zero.ino'
     $sketch = [IO.File]::ReadAllText($sketchPath)
     $sketch = [regex]::Replace($sketch, '(?m)^#include[^\r\n]*\r?\n', '')
+    Copy-Item -LiteralPath (Join-Path (Split-Path $sketchPath -Parent) 'morse_table.h') -Destination $buildPath
+    $sketch = '#include "morse_table.h"' + [Environment]::NewLine + $sketch
     [IO.File]::WriteAllText((Join-Path $buildPath 'firmware-under-test.inc'), $sketch)
     $testPath = Join-Path $PSScriptRoot 'firmware_tests.cpp'
     $executable = Join-Path $buildPath 'firmware_tests.exe'
