@@ -103,6 +103,8 @@ unsigned long commandAckStartUs = 0, commandAckDitUs = 0;
 int consecutiveOfflineVs = 0;
 unsigned int keyboardEpoch = 0;    // core 1: odd = online, even = offline
 std::atomic<unsigned int> keyboardState{0};
+std::atomic<bool> ctrlMode{false};
+std::atomic<uint8_t> ctrlModifiers{0}; // bit 0 = left Ctrl, bit 1 = right Ctrl
 const unsigned long OFFLINE_BLINK_US = 1000000;
 unsigned long offlineBlinkT = 0;
 bool offlineBlueOn = true;
@@ -320,6 +322,7 @@ void setKeyboardOnline(bool online) {
     offlineBlinkT = micros();
     offlineBlueOn = true;
   }
+  ctrlModifiers.store(0, std::memory_order_release);
   updatePixel(micros(), true);
 }
 
@@ -593,6 +596,8 @@ const int USB_KEY_N = 32;
 uint8_t usbKeys[USB_KEY_N];
 int usbKeyHead = 0, usbKeyCount = 0;
 bool usbKeyDown = false;
+uint8_t usbKeyPressed = 0;
+uint8_t usbModifierState = 0;
 std::string helpText;
 size_t helpPosition = 0;
 unsigned int helpEpoch = 0;
@@ -644,11 +649,13 @@ void typeText(const char* s, bool usb) {
 void serviceKeyboard() {
   syncKeyboardState();
   if (!tud_mounted()) {
-    if (usbKeyCount || usbKeyDown) {
+    if (usbKeyCount || usbKeyDown || usbModifierState) {
       Serial.println("\nUSB keyboard: disconnected; pending keys dropped");
       usbKeyHead = usbKeyCount = 0;
       Keyboard.releaseAll();             // clear local pressed state; cross-core events are separate
       usbKeyDown = false;
+      usbKeyPressed = 0;
+      usbModifierState = 0;
     }
     return;
   }
@@ -656,14 +663,67 @@ void serviceKeyboard() {
   if (!tud_hid_ready()) {
     return;
   }
+  if (ctrlMode.load(std::memory_order_acquire)) {
+    uint8_t desired = (usbEpoch & 1) &&
+                      keyboardState.load(std::memory_order_acquire) == usbEpoch
+                          ? ctrlModifiers.load(std::memory_order_acquire)
+                          : 0;
+    if (usbKeyDown) {
+      Keyboard.release(usbKeyPressed);
+      usbKeyDown = false;
+      usbKeyPressed = 0;
+      return;
+    }
+    if (usbModifierState && usbModifierState != desired) {
+      Keyboard.releaseAll();
+      usbModifierState = 0;
+      return;
+    }
+    if (usbModifierState != desired) {
+      if (desired & 1) {
+        if (Keyboard.press(KEY_LEFT_CTRL)) {
+          usbModifierState = 1;
+        } else {
+          Serial.println("\nUSB keyboard: left Ctrl press failed");
+        }
+      } else if (desired & 2) {
+        if (Keyboard.press(KEY_RIGHT_CTRL)) {
+          usbModifierState = 2;
+        } else {
+          Serial.println("\nUSB keyboard: right Ctrl press failed");
+        }
+      }
+      return;
+    }
+    if (usbKeyCount) {
+      usbKeyPressed = usbKeys[usbKeyHead];
+      if (Keyboard.press(usbKeyPressed)) {
+        usbKeyDown = true;
+      } else {
+        usbKeyPressed = 0;
+        Serial.println("\nUSB keyboard: unsupported key dropped");
+      }
+      usbKeyHead = (usbKeyHead + 1) % USB_KEY_N;
+      usbKeyCount--;
+    }
+    return;
+  }
+  if (usbModifierState) {
+    Keyboard.releaseAll();
+    usbModifierState = 0;
+    return;
+  }
   if (usbKeyDown) {
     Keyboard.releaseAll();
     usbKeyDown = false;
+    usbKeyPressed = 0;
   } else if ((usbEpoch & 1) && usbKeyCount &&
              keyboardState.load(std::memory_order_acquire) == usbEpoch) {
-    if (Keyboard.press(usbKeys[usbKeyHead])) {
+    usbKeyPressed = usbKeys[usbKeyHead];
+    if (Keyboard.press(usbKeyPressed)) {
       usbKeyDown = true;
     } else {
+      usbKeyPressed = 0;
       Serial.println("\nUSB keyboard: unsupported key dropped");
     }
     usbKeyHead = (usbKeyHead + 1) % USB_KEY_N;
@@ -699,7 +759,7 @@ void sendHelp(bool usb) {
     helpText += "Commands: <CMD> (-.-.-) followed by:\n"
                 "U ..- Up\nD -.. Down\nL .-.. Left\nR .-. Right\n"
                 "H .... Home\nE . End\nX -..- Delete\nT - Tab\nN -. Enter\n"
-                "? ..--.. Help\n"
+                "C -.-. Toggle CTRL mode\n? ..--.. Help\n"
                 "VVV (...- ...- ...-) Online; <SK> (...-.-) Offline\n";
   }
   emit("<HELP>");
@@ -739,7 +799,7 @@ const struct {
   {'L', KEY_LEFT_ARROW, "<LEFT>"}, {'R', KEY_RIGHT_ARROW, "<RIGHT>"},
   {'H', KEY_HOME, "<HOME>"}, {'E', KEY_END, "<END>"},
   {'X', KEY_DELETE, "<DEL>"}, {'T', KEY_TAB, "<TAB>"},
-  {'N', KEY_RETURN, "<ENTER>"}, {'?', 0, "<HELP>"},
+  {'N', KEY_RETURN, "<ENTER>"}, {'C', 0, "<CTRL MODE>"}, {'?', 0, "<HELP>"},
 };
 
 int commandIndex(char selector) {
@@ -755,10 +815,16 @@ void sendCommand(char c, bool usb) {
   int index = commandIndex(c);
   if (index < 0) {
     emit("<?>");
+  } else if (COMMANDS[index].selector == 'C') {
+    bool enabled = !ctrlMode.load(std::memory_order_acquire);
+    ctrlMode.store(enabled, std::memory_order_release);
+    usbKeyHead = usbKeyCount = 0;
+    helpPosition = helpText.size();
+    emit(enabled ? "<CTRL MODE>" : "<TEXT MODE>");
   } else if (COMMANDS[index].key) {
     sendKey(COMMANDS[index].key, COMMANDS[index].label, usb);
   } else {
-    sendHelp(usb);
+    sendHelp(usb && !ctrlMode.load(std::memory_order_acquire));
   }
 }
 
@@ -898,7 +964,11 @@ void processOutputText(const char* text, bool command, bool usb, unsigned int ev
       sendCommand(text[0], usbEligible);
     }
   } else if (text[0]) {
-    typeText(text, usbEligible);
+    if (ctrlMode.load(std::memory_order_acquire)) {
+      emit(text);
+    } else {
+      typeText(text, usbEligible);
+    }
   }
   drawStatus();
 }
@@ -945,6 +1015,13 @@ void setup1() {
 void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
   commandAckPhase = 0; // Physical keying takes priority over confirmation.
   tone(BUZZER, TONE_HZ);
+  uint8_t modifier = 0;
+  if (ctrlMode.load(std::memory_order_acquire) &&
+      (keyboardEpoch & 1) &&
+      keyboardState.load(std::memory_order_acquire) == keyboardEpoch) {
+    modifier = paddleMode ? (paddleDah ? 2 : 1) : 1;
+  }
+  ctrlModifiers.store(modifier, std::memory_order_release);
   anchorDown = true;
   if (gapUs > 5 * ditUs) {
     consecutiveOfflineVs = 0;
@@ -973,6 +1050,7 @@ void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
 
 void handleKeyRelease(unsigned long nowUs, unsigned long markUs) {
   noTone(BUZZER);
+  ctrlModifiers.store(0, std::memory_order_release);
   anchorDown = false;
   bool dah = paddleMode ? paddleDah : markUs > 2 * ditUs;
   if (paddleMode) {
@@ -987,6 +1065,19 @@ void handleKeyRelease(unsigned long nowUs, unsigned long markUs) {
   }
   if (!paddleMode) {
     adaptSpeed(markUs);
+  }
+}
+
+void syncCtrlModifiers() {
+  uint8_t modifier = 0;
+  if (ctrlMode.load(std::memory_order_acquire) &&
+      (keyboardEpoch & 1) &&
+      keyboardState.load(std::memory_order_acquire) == keyboardEpoch &&
+      lastKeyLevel == LOW) {
+    modifier = paddleMode ? (paddleDah ? 2 : 1) : 1;
+  }
+  if (modifier != ctrlModifiers.load(std::memory_order_relaxed)) {
+    ctrlModifiers.store(modifier, std::memory_order_release);
   }
 }
 
@@ -1071,6 +1162,7 @@ void servicePaddles(unsigned long nowUs) {
 }
 
 void loop1() {
+  syncCtrlModifiers();
   bool keyLevel = digitalRead(KEY);
   bool ringLevel = digitalRead(KEY_RING);
   unsigned long nowUs = micros();

@@ -48,6 +48,7 @@ If you are asked to modify this project, these are the facts that matter:
 | Order matters | `scoreEdge()` must run **before** `dit` is adapted; the sidetone is switched **before** any slow work |
 | Key input | tip = straight key or dit; ring = dah; paddle mode is detected during startup and fixed until power-off |
 | USB HID | Pico SDK USB stack; Swedish keyboard layout by default; queued press/release reports, serviced without `Keyboard.write()` delays |
+| Alternate input | `<CMD>` then `C` toggles between normal text output and held Ctrl output: left Ctrl for straight key/dits, right Ctrl for dahs |
 | Keyboard safety gate | boot offline; `VVV` in one word enables HID, `<SK>` disables it; offline LED is blue, 1 second on / 1 second off |
 | Not implemented | Wi-Fi/Bluetooth |
 
@@ -77,9 +78,12 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
   - the status row shows **WPM** and **Q %** (quality).
 - **Command mode:** `<CMD>` (`-.-.-`) followed by one character selects a command
   (`U D L R H E X T N` = up, down, left, right, home, end, delete, tab, enter). These send real USB keys only online;
-  labels such as `<UP>` appear only on Serial/OLED. `<CMD>` followed by `?` (`..--..`) prints firmware
-  version, author, hardware target and the Morse/command legend on Serial, and types it over USB when online
-  and connected; the OLED shows `<HELP>`. The hardware identification describes the configured target, not a
+  labels such as `<UP>` appear only on Serial/OLED. `C` (`-.-.`) toggles an alternate Ctrl mode:
+  straight-key marks and paddle dits hold left Ctrl; paddle dahs hold right Ctrl. Text decoding continues
+  locally, but does not type while this mode is active. Repeating `<CMD> C` returns to text mode.
+  `<CMD>` followed by `?` (`..--..`) prints firmware version, author, hardware target and the Morse/command
+  legend on Serial, and types it over USB when online, connected, and in text mode; the OLED shows `<HELP>`.
+  The hardware identification describes the configured target, not a
   detected board revision. Unknown commands show `<?>` locally and send no USB key.
   The legend follows the firmware's `MORSE` table order: letters, digits, punctuation, then prosigns and controls.
   The RGB LED stays steady blue while waiting for and decoding the selector, even when offline.

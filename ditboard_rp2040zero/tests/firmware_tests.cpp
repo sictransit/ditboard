@@ -1,4 +1,5 @@
 #include <atomic>
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
@@ -18,6 +19,7 @@ int displayTransfers = 0;
 int pixelRgb = 0;
 std::string serialText;
 std::vector<int> reports;
+std::vector<int> heldKeys;
 
 #define HIGH true
 #define LOW false
@@ -37,6 +39,8 @@ std::vector<int> reports;
 #define KEY_TAB 0xB3
 #define KEY_RETURN 0xB0
 #define KEY_BACKSPACE 0xB2
+#define KEY_LEFT_CTRL 0x80
+#define KEY_RIGHT_CTRL 0x84
 
 template<class T> T constrain(T value, T low, T high) {
   return value < low ? low : value > high ? high : value;
@@ -99,12 +103,25 @@ struct {
   int press(uint8_t key) {
     assert(testCore == 0 && mounted && hidReady);
     reports.push_back(key);
+    if (std::find(heldKeys.begin(), heldKeys.end(), key) == heldKeys.end()) {
+      heldKeys.push_back(key);
+    }
     hidReady = false;
     return 1;
+  }
+  void release(uint8_t key) {
+    assert(testCore == 0 && mounted && hidReady);
+    reports.push_back(-key);
+    auto it = std::find(heldKeys.begin(), heldKeys.end(), key);
+    if (it != heldKeys.end()) {
+      heldKeys.erase(it);
+    }
+    hidReady = false;
   }
   void releaseAll() {
     assert(testCore == 0 && (!mounted || hidReady));
     reports.push_back(0);
+    heldKeys.clear();
     hidReady = false;
   }
 } Keyboard;
@@ -148,6 +165,7 @@ void resetFixture() {
   mounted = hidReady = true;
   serialText.clear();
   reports.clear();
+  heldKeys.clear();
   queue_init(&outputQueue, sizeof(OutputEvent), OUTPUT_N);
   outputDropped.store(0);
   keyboardState.store(0);
@@ -155,6 +173,10 @@ void resetFixture() {
   reportedOutputDropped = 0;
   usbKeyHead = usbKeyCount = 0;
   usbKeyDown = false;
+  usbKeyPressed = 0;
+  usbModifierState = 0;
+  ctrlMode.store(false);
+  ctrlModifiers.store(0);
   helpPosition = helpText.size();
   helpEpoch = 0;
   displayEdgeCount = 0;
@@ -444,7 +466,7 @@ void testHelpCommand() {
   assert(helpText.find("\n<AR>: .-.-.\n<SK>: ...-.-\n") != std::string::npos);
   const char* commands[] = {"U ..- Up", "D -.. Down", "L .-.. Left", "R .-. Right",
                             "H .... Home", "E . End", "X -..- Delete", "T - Tab",
-                            "N -. Enter", "? ..--.. Help"};
+                            "N -. Enter", "C -.-. Toggle CTRL mode", "? ..--.. Help"};
   for (const char* command : commands) {
     assert(helpText.find(std::string(command) + "\n") != std::string::npos);
   }
@@ -845,6 +867,159 @@ void testOfflineBacklog() {
   assert((reports == std::vector<int>{'B',0}));
 }
 
+void testCtrlMode() {
+  resetOnlineFixture();
+  decode("-.-.-");
+  decode("-.-.");
+  drainOutput();
+  assert(ctrlMode.load());
+  assert(serialText == "<CTRL MODE>");
+  assert(reports.empty());
+
+  decode(".-");
+  drainOutput();
+  assert(reports.empty());
+
+  decode("-.-.-");
+  decode("..-");
+  drainOutput();
+  assert((reports == std::vector<int>{KEY_UP_ARROW, -KEY_UP_ARROW}));
+
+  decode("-.-.-");
+  decode("..--..");
+  drainOutput();
+  assert((reports == std::vector<int>{KEY_UP_ARROW, -KEY_UP_ARROW}));
+  assert(serialText.find("<HELP>" + helpText) != std::string::npos);
+
+  decode("-.-.-");
+  decode("-.-.");
+  drainOutput();
+  assert(!ctrlMode.load());
+  decode(".-");
+  drainOutput();
+  assert((reports == std::vector<int>{KEY_UP_ARROW, -KEY_UP_ARROW, 'A', 0}));
+
+  resetOnlineFixture();
+  lastKeyLevel = LOW;
+  lastEdgeUs = testTime;
+  testKey = LOW;
+  decode("-.-.-");
+  decode("-.-.");
+  drainOutput();
+  assert(ctrlMode.load());
+  testCore = 1;
+  loop1();
+  assert(ctrlModifiers.load() == 1);
+  testCore = 0;
+  loop();
+  assert((reports == std::vector<int>{KEY_LEFT_CTRL}));
+  testCore = 1;
+  testTime += DEBOUNCE_US + 1;
+  testKey = HIGH;
+  loop1();
+  assert(ctrlModifiers.load() == 0);
+  testCore = 0;
+  hidReady = true;
+  loop();
+  assert((reports == std::vector<int>{KEY_LEFT_CTRL, 0}));
+
+  resetOnlineFixture();
+  ctrlMode.store(true);
+  handleKeyPress(testTime, 80000);
+  testCore = 0;
+  loop();
+  assert((reports == std::vector<int>{KEY_LEFT_CTRL}));
+  testCore = 1;
+  decode("-.-.-");
+  decode("-.-.");
+  drainOutput();
+  assert(!ctrlMode.load());
+  assert((reports == std::vector<int>{KEY_LEFT_CTRL, 0}));
+
+  resetOnlineFixture();
+  ctrlMode.store(true);
+  handleKeyPress(testTime, 80000);
+  assert(ctrlModifiers.load() == 1);
+  testCore = 0;
+  loop();
+  assert((reports == std::vector<int>{KEY_LEFT_CTRL}));
+  hidReady = true;
+  loop();
+  assert((reports == std::vector<int>{KEY_LEFT_CTRL}));
+  testCore = 1;
+  handleKeyRelease(testTime + 80000, 80000);
+  assert(ctrlModifiers.load() == 0);
+  testCore = 0;
+  hidReady = true;
+  loop();
+  assert((reports == std::vector<int>{KEY_LEFT_CTRL, 0}));
+
+  resetOnlineFixture();
+  ctrlMode.store(true);
+  handleKeyPress(testTime, 80000);
+  testCore = 0;
+  loop();
+  assert((heldKeys == std::vector<int>{KEY_LEFT_CTRL}));
+  testCore = 1;
+  decode("-.-.-");
+  decode("..-");
+  drainOutput();
+  assert((reports == std::vector<int>{KEY_LEFT_CTRL, KEY_UP_ARROW, -KEY_UP_ARROW}));
+  assert((heldKeys == std::vector<int>{KEY_LEFT_CTRL}));
+  testCore = 1;
+  handleKeyRelease(testTime + 80000, 80000);
+  testCore = 0;
+  hidReady = true;
+  loop();
+  assert(heldKeys.empty());
+
+  resetOnlineFixture();
+  ctrlMode.store(true);
+  paddleMode = true;
+  paddleDah = false;
+  handleKeyPress(testTime, 80000);
+  assert(ctrlModifiers.load() == 1);
+  testCore = 0;
+  loop();
+  assert((reports == std::vector<int>{KEY_LEFT_CTRL}));
+  testCore = 1;
+  handleKeyRelease(testTime + 80000, 80000);
+  testCore = 0;
+  hidReady = true;
+  loop();
+  assert((reports == std::vector<int>{KEY_LEFT_CTRL, 0}));
+
+  testCore = 1;
+  paddleDah = true;
+  handleKeyPress(testTime + 160000, 80000);
+  assert(ctrlModifiers.load() == 2);
+  testCore = 0;
+  hidReady = true;
+  loop();
+  assert((reports == std::vector<int>{KEY_LEFT_CTRL, 0, KEY_RIGHT_CTRL}));
+  testCore = 1;
+  handleKeyRelease(testTime + 240000, 240000);
+  testCore = 0;
+  hidReady = true;
+  loop();
+  assert((reports == std::vector<int>{KEY_LEFT_CTRL, 0, KEY_RIGHT_CTRL, 0}));
+
+  testCore = 1;
+  handleKeyPress(testTime + 320000, 80000);
+  assert(ctrlModifiers.load() == 2);
+  testCore = 0;
+  hidReady = true;
+  loop();
+  assert((reports == std::vector<int>{KEY_LEFT_CTRL, 0, KEY_RIGHT_CTRL, 0, KEY_RIGHT_CTRL}));
+  testCore = 1;
+  setKeyboardOnline(false);
+  assert(ctrlModifiers.load() == 0);
+  testCore = 0;
+  hidReady = true;
+  loop();
+  assert((reports == std::vector<int>{KEY_LEFT_CTRL, 0, KEY_RIGHT_CTRL, 0, KEY_RIGHT_CTRL, 0}));
+}
+
 void paddleInputs(bool tip, bool ring) {
   testKey = tip;
   testRing = ring;
@@ -1059,6 +1234,7 @@ int main() {
   testOfflineControls();
   testOfflineBlink();
   testOfflineBacklog();
+  testCtrlMode();
   testPaddles();
   std::cout << "PASS: speed confidence/outliers/random tapping/3-48 WPM changes, "
                "core isolation, snapshots, USB routing, command timeout, offline controls/blink/backlog, paddles\n";
