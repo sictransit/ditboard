@@ -6,7 +6,6 @@
 #include <cstring>
 #include <deque>
 #include <iostream>
-#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -156,6 +155,8 @@ void resetFixture() {
   reportedOutputDropped = 0;
   usbKeyHead = usbKeyCount = 0;
   usbKeyDown = false;
+  helpPosition = helpText.size();
+  helpEpoch = 0;
   displayEdgeCount = 0;
   displayDitUs = 80000;
   displayPhaseErrorDits = Q_GOOD;
@@ -175,6 +176,8 @@ void resetFixture() {
   lastPaddleDah = true;
   symbolLength = 0;
   pendingWordSpace = awaitingCommandSelector = false;
+  commandAckPhase = 0;
+  sounding = false;
   consecutiveOfflineVs = 0;
   keyboardEpoch = 0;
   offlineBlinkT = testTime;
@@ -206,7 +209,7 @@ void decode(const char* pattern) {
 
 void drainOutput() {
   testCore = 0;
-  while (!outputQueue.items.empty() || usbKeyCount || usbKeyDown) {
+  while (!outputQueue.items.empty() || usbKeyCount || usbKeyDown || helpPosition < helpText.size()) {
     hidReady = true;
     loop();
   }
@@ -353,6 +356,7 @@ void testUsbRouting() {
     assert(reports.empty());
     drainOutput();
     assert((reports == std::vector<int>{keys[i], 0}));
+    assert(sounding && commandAckPhase == 1);
     assert(!pendingWordSpace && !awaitingCommandSelector);
   }
   resetOnlineFixture();
@@ -360,6 +364,7 @@ void testUsbRouting() {
   decode(".-");
   drainOutput();
   assert(reports.empty() && serialText == "<?>");
+  assert(!sounding);
 
   resetOnlineFixture();
   decode(".-");
@@ -412,6 +417,193 @@ void testUsbRouting() {
   mounted = hidReady = true;
   loop();
   assert((reports == std::vector<int>{'A',0}));
+}
+
+void testHelpCommand() {
+  resetOnlineFixture();
+  decode("-.-.-");
+  decode("..--..");
+  drainOutput();
+  assert(serialText == "<HELP>" + helpText);
+  assert(helpText.find("DitBoard 0.1.0\nAuthor: Mike / SM5SYO\n") != std::string::npos);
+  assert(helpText.find("Waveshare RP2040-Zero (RP2040)") != std::string::npos);
+  size_t legendPosition = helpText.find("Morse (character: code):\n");
+  for (const auto& entry : MORSE) {
+    std::string label = entry.text;
+    if (label == "\n") {
+      label = "Newline (BT)";
+    } else if (label == "\b") {
+      label = "Backspace (error)";
+    }
+    auto next = helpText.find("\n" + label + ": " + entry.pattern + "\n", legendPosition);
+    assert(next != std::string::npos);
+    legendPosition = next + 1;
+  }
+  assert(helpText.find("\nA: .-\nB: -...\n") != std::string::npos);
+  assert(helpText.find("\nZ: --..\n0: -----\n1: .----\n") != std::string::npos);
+  assert(helpText.find("\n<AR>: .-.-.\n<SK>: ...-.-\n") != std::string::npos);
+  const char* commands[] = {"U ..- Up", "D -.. Down", "L .-.. Left", "R .-. Right",
+                            "H .... Home", "E . End", "X -..- Delete", "T - Tab",
+                            "N -. Enter", "? ..--.. Help"};
+  for (const char* command : commands) {
+    assert(helpText.find(std::string(command) + "\n") != std::string::npos);
+  }
+  assert(helpText.find("VVV (...- ...- ...-) Online; <SK> (...-.-) Offline") != std::string::npos);
+  assert(reports.size() == helpText.size() * 2);
+  for (size_t i = 0; i < helpText.size(); i++) {
+    assert(reports[i * 2] == (helpText[i] == '\n' ? KEY_RETURN : (uint8_t)helpText[i]));
+    assert(reports[i * 2 + 1] == 0);
+  }
+
+  resetOnlineFixture();
+  decode("-.-.-");
+  decode("......");
+  drainOutput();
+  assert(serialText == "<?>" && reports.empty());
+
+  resetFixture();
+  decode("-.-.-");
+  decode("..--..");
+  drainOutput();
+  assert(serialText == "<HELP>" + helpText && reports.empty());
+  assert(sounding && commandAckPhase == 1);
+
+  resetOnlineFixture();
+  decode("-.-.-");
+  decode("..--..");
+  testCore = 0;
+  hidReady = false;
+  for (int i = 0; i < 100; i++) {
+    loop();
+  }
+  assert(usbKeyCount == USB_KEY_N - (int)sizeof(OutputEvent::text) && helpPosition < helpText.size());
+  assert(serialText.find("queue full") == std::string::npos);
+  mounted = false;
+  loop();
+  assert(helpPosition == helpText.size() && usbKeyCount == 0);
+  mounted = hidReady = true;
+  drainOutput();
+  assert((reports == std::vector<int>{0}));
+
+  resetOnlineFixture();
+  decode("-.-.-");
+  decode("..--..");
+  testCore = 0;
+  hidReady = false;
+  for (int i = 0; i < 100; i++) {
+    loop();
+  }
+  decode(".-.-.");
+  testCore = 0;
+  loop();
+  assert(helpPosition == helpText.size());
+  assert(serialText.find("queue full") == std::string::npos);
+  drainOutput();
+  assert((std::vector<int>(reports.end() - 8, reports.end()) ==
+          std::vector<int>{'<', 0, 'A', 0, 'R', 0, '>', 0}));
+
+  resetOnlineFixture();
+  decode("-.-.-");
+  decode("..--..");
+  testCore = 0;
+  loop();
+  loop();
+  decode("-.-.-");
+  testCore = 0;
+  loop();
+  assert(helpPosition == helpText.size() && awaitingCommandSelector);
+  drainOutput();
+
+  resetOnlineFixture();
+  decode("-.-.-");
+  decode("..--..");
+  testCore = 0;
+  loop();
+  loop();
+  assert(helpPosition < helpText.size());
+  decode("...-.-");
+  drainOutput();
+  assert(helpPosition == helpText.size() && !(keyboardEpoch & 1));
+
+  resetOnlineFixture();
+  decode("-.-.-");
+  decode("..--..");
+  testCore = 0;
+  loop();
+  loop();
+  decode(".-");
+  drainOutput();
+  assert(helpPosition == helpText.size());
+  assert(reports[reports.size() - 2] == 'A');
+}
+
+void testCommandFeedback() {
+  resetOnlineFixture();
+  const unsigned long unit = (unsigned long)ditUs;
+  keyCharacter("-.-.-", unit);
+  assert(awaitingCommandSelector && pixelRgb == 255 && !sounding);
+  testTime += unit;
+  loop1();
+  assert(awaitingCommandSelector && pixelRgb == 255);
+  keyCharacter(".", unit); // E: End
+  assert(!awaitingCommandSelector && pixelRgb != 255 && sounding);
+  const unsigned long ackUnit = (unsigned long)ditUs;
+  testTime += ackUnit - 1;
+  loop1();
+  assert(sounding);
+  testTime++;
+  loop1();
+  assert(!sounding);
+  testTime += 3 * ackUnit - 1;
+  loop1();
+  assert(!sounding);
+  testTime++;
+  loop1();
+  assert(sounding);
+  testTime += ackUnit;
+  loop1();
+  assert(!sounding && commandAckPhase == 0);
+
+  resetOnlineFixture();
+  keyCharacter("-.-.-", unit);
+  testTime = lastEdgeUs + (unsigned long)(5 * ditUs) + 1;
+  loop1();
+  assert(!awaitingCommandSelector && pixelRgb != 255 && !sounding);
+
+  resetFixture();
+  const unsigned long offlineUnit = 40000;
+  ditUs = offlineUnit;
+  testTime += OFFLINE_BLINK_US;
+  loop1();
+  assert(pixelRgb == 0);
+  keyCharacter("-.-.-", offlineUnit);
+  assert(awaitingCommandSelector && pixelRgb == 255 && !sounding);
+  testTime = lastEdgeUs + (unsigned long)(5 * ditUs) + 1;
+  loop1();
+  assert(!awaitingCommandSelector && pixelRgb == 0 && !sounding);
+
+  resetOnlineFixture();
+  keyCharacter("-.-.-", unit);
+  keyCharacter(".", unit);
+  testTime += DEBOUNCE_US + 1;
+  testKey = LOW;
+  loop1();
+  assert(sounding && commandAckPhase == 0);
+  testTime += 2 * unit;
+  loop1();
+  assert(sounding);
+  testKey = HIGH;
+  loop1();
+  assert(!sounding);
+
+  resetOnlineFixture();
+  testTime = lastEdgeUs = ~0UL - unit / 2;
+  decode("-.-.-");
+  decode(".");
+  assert(sounding);
+  testTime += unit;
+  loop1();
+  assert(!sounding && commandAckPhase == 2);
 }
 
 void testCommandTimeout() {
@@ -861,6 +1053,8 @@ int main() {
   testSpeed();
   testCoreIsolationAndSnapshots();
   testUsbRouting();
+  testHelpCommand();
+  testCommandFeedback();
   testCommandTimeout();
   testOfflineControls();
   testOfflineBlink();

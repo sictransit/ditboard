@@ -21,7 +21,6 @@
 #include <Adafruit_NeoPixel.h>
 #include <Keyboard.h>
 #include <tusb.h>
-#include <map>
 #include <string>
 #include <atomic>
 #include <pico/util/queue.h>
@@ -45,6 +44,7 @@ const int LED_PIN   = -1;    // no plain LED on the Zero: set a pin here for an 
 const uint16_t TONE_HZ = 600;                 // sidetone frequency
 const unsigned long DEBOUNCE_US = 3000;       // lockout after an accepted edge (see loop1())
 const uint8_t* const KEYBOARD_LAYOUT = KeyboardLayout_sv_SE; // match the host; use KeyboardLayout_en_US for US
+const char* const FIRMWARE_VERSION = "0.1.0";
 
 Adafruit_NeoPixel pixel(1, PIXEL_PIN, NEO_GRB + NEO_KHZ800);   // one pixel (if red and green look swapped: NEO_RGB)
 
@@ -64,8 +64,11 @@ void led(bool on) {
 //   "-.-.-"    (CT / KA)        -> "<CMD>" enters command mode: the NEXT character
 //                                           selects a command (see sendCommand()).
 // <SK> (...-.-) always returns the keyboard offline, even in command mode.
-// std::map is fine on the RP2040 (RAM is plentiful); it would not be on a small AVR.
-const std::map<std::string, const char*> MORSE = {
+// Keep declaration order for the help legend.
+const struct {
+  const char* pattern;
+  const char* text;
+} MORSE[] = {
   {".-","A"},{"-...","B"},{"-.-.","C"},{"-..","D"},{".","E"},{"..-.","F"},
   {"--.","G"},{"....","H"},{"..","I"},{".---","J"},{"-.-","K"},{".-..","L"},
   {"--","M"},{"-.","N"},{"---","O"},{".--.","P"},{"--.-","Q"},{".-.","R"},
@@ -95,6 +98,8 @@ char morseSymbol[16];            // dots/dashes of the character being keyed
 int symbolLength = 0;            // elements in morseSymbol[]; extras beyond 15 are dropped
 bool pendingWordSpace = false;       // a character was just decoded: a word space may follow
 bool awaitingCommandSelector = false; // waiting for a command selector until a word gap
+int commandAckPhase = 0;         // 0 = idle, 1 = first dit, 2 = character gap, 3 = second dit
+unsigned long commandAckStartUs = 0, commandAckDitUs = 0;
 int consecutiveOfflineVs = 0;
 unsigned int keyboardEpoch = 0;    // core 1: odd = online, even = offline
 std::atomic<unsigned int> keyboardState{0};
@@ -245,8 +250,10 @@ void pixelOff() {
 
 // Online colour is a straight green->red blend (middle = dim olive/yellow).
 // Brightness is capped in setup1() with setBrightness(40).
-void pixelShow() {                 // quality colour online, blue offline
-  if (keyboardEpoch & 1) {
+bool pixelBlue = false;
+
+void pixelShow(bool blue) {
+  if (!blue) {
     float t = qualityT(phaseError);
     pixel.setPixelColor(0, pixel.Color((uint8_t)(255 * t), (uint8_t)(255 * (1 - t)), 0));
   } else {
@@ -254,6 +261,7 @@ void pixelShow() {                 // quality colour online, blue offline
   }
   pixel.show();
   pixelOn = true;
+  pixelBlue = blue;
 }
 
 // The reference wave at time 'now': lit while "negative" (key should be down), dark
@@ -270,6 +278,7 @@ bool gridLit(unsigned long now) {
 // Avoid redundant show() calls: the library can wait for the latch interval and
 // masks core 1 interrupts while feeding PIO. Actual timing depends on the library.
 void updatePixel(unsigned long now, bool force) {
+  bool blue = awaitingCommandSelector || !(keyboardEpoch & 1);
   bool on;
   if (keyboardEpoch & 1) {
     on = referenceActive && gridLit(now);
@@ -284,12 +293,13 @@ void updatePixel(unsigned long now, bool force) {
     }
     on = offlineBlueOn;
   }
+  on = on || awaitingCommandSelector;
   if (!on) {
     if (pixelOn) {
       pixelOff();
     }
-  } else if (!pixelOn || force) {
-    pixelShow();
+  } else if (!pixelOn || pixelBlue != blue || (force && !blue)) {
+    pixelShow(blue);
   }
 }
 
@@ -362,7 +372,7 @@ float displayDitUs = 80000.0f, displayPhaseErrorDits = Q_GOOD;
 Edge displayEdges[EDGE_N];
 int displayEdgeCount = 0;
 
-void postOutput(const char* text, bool command, bool trace, bool usb) {
+bool postOutput(const char* text, bool command, bool trace, bool usb) {
   OutputEvent event{};
   snprintf(event.text, sizeof event.text, "%s", text);
   event.command = command;
@@ -382,7 +392,9 @@ void postOutput(const char* text, bool command, bool trace, bool usb) {
     // Single writer: load/store avoids a read-modify-write on Cortex-M0+.
     outputDropped.store(outputDropped.load(std::memory_order_relaxed) + 1,
                         std::memory_order_release);
+    return false;
   }
+  return true;
 }
 
 // Classify the gap before a key press as 1 (inside a character), 3 (between
@@ -581,6 +593,9 @@ const int USB_KEY_N = 32;
 uint8_t usbKeys[USB_KEY_N];
 int usbKeyHead = 0, usbKeyCount = 0;
 bool usbKeyDown = false;
+std::string helpText;
+size_t helpPosition = 0;
+unsigned int helpEpoch = 0;
 
 void syncKeyboardState() {
   unsigned int epoch = keyboardState.load(std::memory_order_acquire);
@@ -588,6 +603,7 @@ void syncKeyboardState() {
     return;
   }
   usbKeyHead = usbKeyCount = 0;
+  helpPosition = helpText.size();
   usbEpoch = epoch;
   Serial.println((epoch & 1) ? "\nKeyboard ONLINE" : "\nKeyboard OFFLINE");
   drawStatus();
@@ -662,42 +678,108 @@ void sendKey(uint8_t key, const char* label, bool usb) {
   }
 }
 
+void sendHelp(bool usb) {
+  if (helpText.empty()) {
+    helpText = "\nDitBoard ";
+    helpText += FIRMWARE_VERSION;
+    helpText += "\nAuthor: Mike / SM5SYO\nHardware target: Waveshare RP2040-Zero (RP2040)\n"
+                "Morse (character: code):\n";
+    for (const auto& entry : MORSE) {
+      if (!strcmp(entry.text, "\n")) {
+        helpText += "Newline (BT)";
+      } else if (!strcmp(entry.text, "\b")) {
+        helpText += "Backspace (error)";
+      } else {
+        helpText += entry.text;
+      }
+      helpText += ": ";
+      helpText += entry.pattern;
+      helpText += "\n";
+    }
+    helpText += "Commands: <CMD> (-.-.-) followed by:\n"
+                "U ..- Up\nD -.. Down\nL .-.. Left\nR .-. Right\n"
+                "H .... Home\nE . End\nX -..- Delete\nT - Tab\nN -. Enter\n"
+                "? ..--.. Help\n"
+                "VVV (...- ...- ...-) Online; <SK> (...-.-) Offline\n";
+  }
+  emit("<HELP>");
+  Serial.print(helpText.c_str());
+  if (usb && tud_mounted()) {
+    helpPosition = 0;
+    helpEpoch = usbEpoch;
+  }
+}
+
+void serviceHelp() {
+  if (helpPosition >= helpText.size()) {
+    return;
+  }
+  if (!(usbEpoch & 1) || helpEpoch != usbEpoch ||
+      keyboardState.load(std::memory_order_acquire) != usbEpoch || !tud_mounted()) {
+    helpPosition = helpText.size();
+    return;
+  }
+  // Leave room for one complete decoded output event if the user interrupts help.
+  if (usbKeyCount < USB_KEY_N - (int)sizeof(OutputEvent::text)) {
+    char c = helpText[helpPosition++];
+    queueKey(c == '\n' ? KEY_RETURN : (uint8_t)c);
+  }
+}
+
 // ---- commands (arrow keys etc.) ----
 // Keyed as <CMD> (-.-.-) followed by one character. Send a USB key only when eligible,
 // and keep the readable name on Serial/OLED. Unknown commands send no USB key.
 // Note: out[0] of the decoded item is used, so prosigns such as "<AR>" map to "<?>".
+const struct {
+  char selector;
+  uint8_t key;
+  const char* label;
+} COMMANDS[] = {
+  {'U', KEY_UP_ARROW, "<UP>"}, {'D', KEY_DOWN_ARROW, "<DOWN>"},
+  {'L', KEY_LEFT_ARROW, "<LEFT>"}, {'R', KEY_RIGHT_ARROW, "<RIGHT>"},
+  {'H', KEY_HOME, "<HOME>"}, {'E', KEY_END, "<END>"},
+  {'X', KEY_DELETE, "<DEL>"}, {'T', KEY_TAB, "<TAB>"},
+  {'N', KEY_RETURN, "<ENTER>"}, {'?', 0, "<HELP>"},
+};
+
+int commandIndex(char selector) {
+  for (size_t i = 0; i < sizeof COMMANDS / sizeof COMMANDS[0]; i++) {
+    if (COMMANDS[i].selector == selector) {
+      return i;
+    }
+  }
+  return -1;
+}
+
 void sendCommand(char c, bool usb) {
-  switch (c) {
-    case 'U':
-      sendKey(KEY_UP_ARROW, "<UP>", usb);
-      break;
-    case 'D':
-      sendKey(KEY_DOWN_ARROW, "<DOWN>", usb);
-      break;
-    case 'L':
-      sendKey(KEY_LEFT_ARROW, "<LEFT>", usb);
-      break;
-    case 'R':
-      sendKey(KEY_RIGHT_ARROW, "<RIGHT>", usb);
-      break;
-    case 'H':
-      sendKey(KEY_HOME, "<HOME>", usb);
-      break;
-    case 'E':
-      sendKey(KEY_END, "<END>", usb);
-      break;
-    case 'X':
-      sendKey(KEY_DELETE, "<DEL>", usb);
-      break;
-    case 'T':
-      sendKey(KEY_TAB, "<TAB>", usb);
-      break;
-    case 'N':
-      sendKey(KEY_RETURN, "<ENTER>", usb);
-      break;
-    default:
-      emit("<?>");
-      break;
+  int index = commandIndex(c);
+  if (index < 0) {
+    emit("<?>");
+  } else if (COMMANDS[index].key) {
+    sendKey(COMMANDS[index].key, COMMANDS[index].label, usb);
+  } else {
+    sendHelp(usb);
+  }
+}
+
+void startCommandAck() {
+  commandAckPhase = 1;
+  commandAckStartUs = micros();
+  commandAckDitUs = (unsigned long)ditUs;
+  tone(BUZZER, TONE_HZ);
+}
+
+void serviceCommandAck(unsigned long nowUs) {
+  if (!commandAckPhase || nowUs - commandAckStartUs < commandAckDitUs * (commandAckPhase == 2 ? 3 : 1)) {
+    return;
+  }
+  commandAckStartUs = nowUs;
+  if (commandAckPhase == 2) {
+    tone(BUZZER, TONE_HZ);
+    commandAckPhase = 3;
+  } else {
+    noTone(BUZZER);
+    commandAckPhase = commandAckPhase == 1 ? 2 : 0;
   }
 }
 
@@ -739,11 +821,13 @@ void publishDecodedSymbol(const char* text, bool printable) {
     if (!strcmp(text, "<CMD>")) {
       awaitingCommandSelector = true;
       special = true;
-      postOutput("", false, true, false);
+      postOutput("", true, true, false);
     } else if (awaitingCommandSelector) {
       awaitingCommandSelector = false;
       special = true;
-      postOutput(text, true, true, true);
+      if (postOutput(text, true, true, true) && commandIndex(text[0]) >= 0) {
+        startCommandAck();
+      }
     } else {
       postOutput(text, false, true, true);
     }
@@ -754,8 +838,13 @@ void publishDecodedSymbol(const char* text, bool printable) {
 // Decode one completed Morse pattern and publish its output snapshot.
 void flushChar() {
   morseSymbol[symbolLength] = 0;
-  auto it = MORSE.find(morseSymbol);
-  const char* text = (it != MORSE.end()) ? it->second : "?";
+  const char* text = awaitingCommandSelector ? "<?>" : "?";
+  for (const auto& entry : MORSE) {
+    if (!strcmp(entry.pattern, morseSymbol)) {
+      text = entry.text;
+      break;
+    }
+  }
   publishDecodedSymbol(text, isPrintableAscii(text));
   symbolLength = 0;
 }
@@ -801,8 +890,13 @@ void processOutputText(const char* text, bool command, bool usb, unsigned int ev
   bool usbEligible = usb && (usbEpoch & 1) &&
                      eventEpoch == usbEpoch &&
                      keyboardState.load(std::memory_order_acquire) == usbEpoch;
+  if (text[0] || command) {
+    helpPosition = helpText.size();
+  }
   if (command) {
-    sendCommand(text[0], usbEligible);
+    if (text[0]) {
+      sendCommand(text[0], usbEligible);
+    }
   } else if (text[0]) {
     typeText(text, usbEligible);
   }
@@ -825,6 +919,7 @@ void loop() {
     }
   }
   serviceKeyboard();
+  serviceHelp();
   serviceDisplay();
 }
 
@@ -848,6 +943,7 @@ void setup1() {
 }
 
 void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
+  commandAckPhase = 0; // Physical keying takes priority over confirmation.
   tone(BUZZER, TONE_HZ);
   anchorDown = true;
   if (gapUs > 5 * ditUs) {
@@ -895,6 +991,7 @@ void handleKeyRelease(unsigned long nowUs, unsigned long markUs) {
 }
 
 void processKeyUpTimeouts(unsigned long nowUs, unsigned long gapUs) {
+  serviceCommandAck(nowUs);
   if (symbolLength > 0 && gapUs > 2.5 * ditUs) {
     flushChar();
   } else if (pendingWordSpace && gapUs > 5 * ditUs) {
@@ -969,8 +1066,8 @@ void servicePaddles(unsigned long nowUs) {
     lastEdgeUs = nowUs;
     return;
   }
-  updatePixel(nowUs, false);
   processKeyUpTimeouts(nowUs, elapsedUs);
+  updatePixel(nowUs, false);
 }
 
 void loop1() {
@@ -1005,8 +1102,8 @@ void loop1() {
     return;
   }
 
-  updatePixel(nowUs, false);
   if (lastKeyLevel == HIGH) {
     processKeyUpTimeouts(nowUs, elapsedUs);
   }
+  updatePixel(nowUs, false);
 }

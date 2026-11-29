@@ -77,7 +77,14 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
   - the status row shows **WPM** and **Q %** (quality).
 - **Command mode:** `<CMD>` (`-.-.-`) followed by one character selects a command
   (`U D L R H E X T N` = up, down, left, right, home, end, delete, tab, enter). These send real USB keys only online;
-  labels such as `<UP>` appear only on Serial/OLED. Unknown commands show `<?>` locally and send no USB key.
+  labels such as `<UP>` appear only on Serial/OLED. `<CMD>` followed by `?` (`..--..`) prints firmware
+  version, author, hardware target and the Morse/command legend on Serial, and types it over USB when online
+  and connected; the OLED shows `<HELP>`. The hardware identification describes the configured target, not a
+  detected board revision. Unknown commands show `<?>` locally and send no USB key.
+  The legend follows the firmware's `MORSE` table order: letters, digits, punctuation, then prosigns and controls.
+  The RGB LED stays steady blue while waiting for and decoding the selector, even when offline.
+  An accepted command plays two dit-length tones (`E E`) at the current keying speed. Starting to key
+  again interrupts the confirmation; unknown selectors and command timeouts are silent.
   Command mode expires if the selector has not started within five estimated dits of `<CMD>`'s final
   key release. Expiry sends no word space or USB key; the next character is decoded normally.
   Switching offline/online also clears it.
@@ -239,6 +246,8 @@ for the circuit.
 USB output uses a 32-key queue on core 0 and sends at most one press or release report per loop pass, only when
 the endpoint is ready. The USB keyboard interface still enumerates at startup; offline mode gates keystrokes,
 not device enumeration. Releases are serviced even while the Morse key is down.
+The help text is fed into this queue incrementally. A later decoded input interrupts the remaining help text
+(already queued keys still finish); going offline or disconnecting discards pending help and queued keys.
 Every offline/online transition invalidates queued USB keys and events from older keyboard sessions.
 Offline events and the mode-control signals cannot become USB input after activation. A USB key already
 pressed is released as soon as the endpoint is ready, including while offline.
