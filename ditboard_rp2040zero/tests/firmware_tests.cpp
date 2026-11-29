@@ -14,7 +14,7 @@
 
 thread_local int testCore = 0;
 unsigned long testTime = 100000;
-bool testKey = true, mounted = true, hidReady = true, sounding = false;
+bool testKey = true, testRing = false, mounted = true, hidReady = true, sounding = false;
 int displayTransfers = 0;
 int pixelRgb = 0;
 std::string serialText;
@@ -43,7 +43,7 @@ template<class T> T constrain(T value, T low, T high) {
   return value < low ? low : value > high ? high : value;
 }
 unsigned long micros() { return testTime; }
-bool digitalRead(int) { assert(testCore == 1); return testKey; }
+bool digitalRead(int pin) { assert(testCore == 1); return pin == 13 ? testRing : testKey; }
 void pinMode(int, int) { assert(testCore == 1); }
 void digitalWrite(int, int) { assert(testCore == 1); }
 void tone(int, int) { assert(testCore == 1); sounding = true; }
@@ -139,6 +139,7 @@ void resetFixture() {
   testCore = 0;
   testTime = 100000;
   testKey = HIGH;
+  testRing = LOW;
   mounted = hidReady = true;
   serialText.clear();
   reports.clear();
@@ -159,6 +160,13 @@ void resetFixture() {
   lastKeyLevel = HIGH;
   lastEdgeUs = testTime;
   ditUs = 80000;
+  paddleMode = inputModeLocked = ringSeenOpen = false;
+  ringCandidate = ringStable = ditCandidate = ditStable = HIGH;
+  ringChangedUs = ditChangedUs = 0;
+  paddleMemory = 0;
+  paddleDah = automaticPaddleGap = false;
+  paddleQueuedForGap = false;
+  lastPaddleDah = true;
   symbolLength = 0;
   pendingWordSpace = awaitingCommandSelector = false;
   consecutiveOfflineVs = 0;
@@ -633,6 +641,203 @@ void testOfflineBacklog() {
   assert((reports == std::vector<int>{'B',0}));
 }
 
+void paddleInputs(bool tip, bool ring) {
+  testKey = tip;
+  testRing = ring;
+  loop1();
+  testTime += DEBOUNCE_US;
+  loop1();
+}
+
+void startPaddles() {
+  resetFixture();
+  testRing = HIGH;
+  loop1();
+  testTime += 80000;
+  paddleInputs(HIGH, LOW);
+  assert(paddleMode && inputModeLocked && sounding && paddleDah);
+}
+
+void paddleCharacter(const char* pattern) {
+  for (const char* p = pattern; *p; p++) {
+    paddleInputs(*p == '-' ? HIGH : LOW, *p == '-' ? LOW : HIGH);
+    assert(sounding && paddleDah == (*p == '-'));
+    unsigned long start = lastEdgeUs;
+    paddleInputs(HIGH, HIGH);
+    testTime = start + (*p == '-' ? 3 : 1) * 80000;
+    loop1();
+    assert(!sounding);
+    if (p[1]) {
+      testTime += 80000;
+      loop1();
+    }
+  }
+  testTime += 3 * 80000;
+  loop1();
+}
+
+void testPaddles() {
+  startPaddles();
+  unsigned long start = lastEdgeUs;
+  paddleInputs(HIGH, HIGH);
+  testTime = start + 3 * 80000 - 1;
+  loop1();
+  assert(sounding);
+  testTime++;
+  loop1();
+  assert(!sounding && symbolLength == 1 && morseSymbol[0] == '-');
+  assert(ditUs == 80000 && phaseError == Q_GOOD);
+
+  testTime += 4 * 80000;
+  paddleInputs(LOW, HIGH);
+  assert(sounding && !paddleDah && phaseError > Q_GOOD);
+  float spacingError = phaseError;
+  start = lastEdgeUs;
+  paddleInputs(HIGH, HIGH);
+  testTime = start + 80000;
+  loop1();
+  assert(!sounding && phaseError == spacingError);
+
+  startPaddles();
+  paddleInputs(HIGH, HIGH);
+  testTime = lastEdgeUs + 3 * 80000;
+  loop1();
+  testTime += 120000;
+  paddleInputs(LOW, HIGH);
+  assert(sounding && phaseError > Q_GOOD);
+
+  // A held paddle repeats, with exact one-dit gaps and a fixed speed.
+  startPaddles();
+  start = lastEdgeUs;
+  testTime = start + 3 * 80000;
+  loop1();
+  assert(!sounding);
+  testTime += 80000;
+  loop1();
+  assert(sounding && paddleDah);
+  testTime += 3 * 80000;
+  loop1();
+  assert(!sounding && symbolLength == 2 && morseSymbol[1] == '-');
+  assert(ditUs == 80000);
+  paddleInputs(HIGH, HIGH);
+  testTime += 3 * 80000;
+  loop1();
+  assert(!sounding && symbolLength == 0);
+
+  // Squeezed paddles alternate, and a briefly pressed opposite paddle is remembered.
+  startPaddles();
+  paddleInputs(LOW, LOW);
+  testTime = lastEdgeUs + 3 * 80000;
+  loop1();
+  testTime += 80000;
+  loop1();
+  assert(sounding && !paddleDah);
+  testTime += 80000;
+  loop1();
+  testTime += 80000;
+  loop1();
+  assert(sounding && paddleDah);
+  paddleInputs(HIGH, HIGH);
+  testTime = lastEdgeUs + 3 * 80000;
+  loop1();
+  testTime += 80000;
+  loop1();
+  assert(!sounding);
+
+  startPaddles();
+  paddleInputs(LOW, LOW);
+  paddleInputs(HIGH, LOW);
+  testTime = lastEdgeUs + 3 * 80000;
+  loop1();
+  testTime += 80000;
+  loop1();
+  assert(sounding && !paddleDah);
+
+  // A mono ring grounded throughout startup never triggers paddle detection.
+  resetFixture();
+  keyCharacter("...-", 80000);
+  keyCharacter("...-", 80000);
+  keyCharacter("...-", 80000);
+  assert(!paddleMode && inputModeLocked && (keyboardEpoch & 1));
+  testRing = HIGH;
+  loop1();
+  paddleInputs(HIGH, LOW);
+  assert(!paddleMode);
+
+  // The first three startup dits use the tip; the ring's first dah selects paddles.
+  resetFixture();
+  testRing = HIGH;
+  loop1();
+  for (int i = 0; i < 3; i++) {
+    testTime += 80000;
+    testKey = LOW;
+    loop1();
+    testTime += 80000;
+    testKey = HIGH;
+    loop1();
+  }
+  testTime += 80000;
+  paddleInputs(HIGH, LOW);
+  assert(paddleMode && sounding && paddleDah);
+  start = lastEdgeUs;
+  paddleInputs(HIGH, HIGH);
+  testTime = start + 3 * 80000;
+  loop1();
+  testTime += 3 * 80000;
+  loop1();
+  assert(consecutiveOfflineVs == 1);
+  paddleCharacter("...-");
+  paddleCharacter("...-");
+  assert((keyboardEpoch & 1) && ditUs == 80000);
+  drainOutput();
+  assert(reports.empty());
+  testCore = 1;
+  paddleCharacter(".-");
+  drainOutput();
+  assert((reports == std::vector<int>{'A', 0}));
+  testCore = 1;
+  setKeyboardOnline(false);
+  assert(paddleMode && inputModeLocked);
+
+  // Both independent contacts are debounced and a held dit repeats.
+  startPaddles();
+  paddleInputs(HIGH, HIGH);
+  testTime = lastEdgeUs + 3 * 80000;
+  loop1();
+  testTime += 80000;
+  paddleInputs(LOW, HIGH);
+  assert(sounding && !paddleDah);
+  testTime = lastEdgeUs + 80000;
+  loop1();
+  testTime += 80000;
+  loop1();
+  assert(sounding && !paddleDah);
+
+  // A transient ring closure cannot select paddles.
+  resetFixture();
+  testRing = HIGH;
+  loop1();
+  testRing = LOW;
+  loop1();
+  testTime += DEBOUNCE_US - 1;
+  testRing = HIGH;
+  loop1();
+  testTime += DEBOUNCE_US;
+  loop1();
+  assert(!paddleMode);
+
+  // Generated mark and gap timing use unsigned elapsed time across micros() wrap.
+  startPaddles();
+  testTime = ~0UL - 100000;
+  lastEdgeUs = testTime;
+  testTime += 3 * 80000;
+  loop1();
+  assert(!sounding);
+  testTime += 80000;
+  loop1();
+  assert(sounding && paddleDah);
+}
+
 int main() {
   outputReady.store(false);
   std::thread timingSetup([] { testCore = 1; setup1(); });
@@ -647,6 +852,7 @@ int main() {
   testOfflineControls();
   testOfflineBlink();
   testOfflineBacklog();
+  testPaddles();
   std::cout << "PASS: speed confidence/outliers/random tapping/3-48 WPM changes, "
-               "core isolation, snapshots, USB routing, command timeout, offline controls/blink/backlog\n";
+               "core isolation, snapshots, USB routing, command timeout, offline controls/blink/backlog, paddles\n";
 }

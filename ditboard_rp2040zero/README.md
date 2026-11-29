@@ -1,6 +1,6 @@
 # DitBoard (CW HID)
 
-**A straight-key Morse USB keyboard with a "dit train" keying coach.**
+**A straight-key or paddle Morse USB keyboard with a "dit train" keying coach.**
 
 DitBoard is a Morse key connected to a **Waveshare RP2040-Zero**. It gives instant feedback
 (sidetone and a light), decodes what you key, and tells you **how well** you key by comparing your
@@ -46,10 +46,10 @@ If you are asked to modify this project, these are the facts that matter:
 | History | `edges[]` ring buffer (32 records) feeds the trace; cleared when a new phrase locks |
 | Arduino IDE trap | generated prototypes can precede custom type declarations; keep free-function signatures primitive or provide correctly placed declarations. `edgeIdx()` returns `int` for that reason |
 | Order matters | `scoreEdge()` must run **before** `dit` is adapted; the sidetone is switched **before** any slow work |
-| Hardware ahead of firmware | the jack's ring input (GP13, paddles) is wired but **not read** yet |
+| Key input | tip = straight key or dit; ring = dah; paddle mode is detected during startup and fixed until power-off |
 | USB HID | Pico SDK USB stack; US keyboard layout; queued press/release reports, serviced without `Keyboard.write()` delays |
 | Keyboard safety gate | boot offline; `VVV` in one word enables HID, `<SK>` disables it; offline LED is blue, 1 second on / 1 second off |
-| Not implemented | paddle/iambic keying, Wi-Fi/Bluetooth |
+| Not implemented | Wi-Fi/Bluetooth |
 
 Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
 
@@ -66,7 +66,10 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
   visible locally but are never typed, and their trailing word spaces are suppressed. Ordinary `V`s type normally online.
   Sidetone, local decoding, speed tracking, quality scoring and the OLED trace remain available offline.
 - **Speed tracking:** the dit length follows sustained, consistent mixed dit/dah keying, shown as WPM.
-  Erratic tapping and isolated malformed marks do not directly pull the speed estimate around.
+  Erratic tapping and isolated malformed marks do not directly pull the speed estimate around. In paddle
+  mode the speed is fixed at the dit length in effect when paddles are detected (normally 15 WPM).
+- **Paddles:** holding the tip or ring contact repeats dits or dahs; squeezing both alternates them.
+  A brief opposite-paddle press during an element is remembered for the next available element.
 - **Keying coach:**
   - online, the board's **RGB LED (a WS2812 "NeoPixel" on GP16) blinks in the beat of the dit train**;
     its colour goes green → red with your phase error. Offline, it instead blinks blue, one second on / one second off,
@@ -124,7 +127,7 @@ key should have been down*, and it leaves room for three text rows.
 | Function | RP2040-Zero pad | Notes |
 |---|---|---|
 | Key / dit paddle (jack tip) | GP14 | internal pull-up, LOW = closed |
-| Dah paddle (jack ring) | GP13 | wired, **not configured or read by the firmware yet** |
+| Dah paddle (jack ring) | GP13 | internal pull-up, LOW = closed |
 | Buzzer drive | GP15 | `tone()` square wave into the transistor base |
 | OLED SDA / SCL | GP4 / GP5 | I²C0, the Arduino-Pico default pair |
 | Quality indicator | GP16 | the onboard WS2812; no wiring |
@@ -156,16 +159,18 @@ key should have been down*, and it leaves room for three text rows.
 | **Mono plug**, classic straight key | key | shorted to sleeve by the plug body (ring reads LOW) | GND |
 | **Stereo plug**, paddles | dit paddle | dah paddle | common (GND) |
 
-- Each input goes to its GPIO through 330 Ω (R4/R5), with 10 nF (C3/C4) to GND. The firmware enables the
-  tip input's internal pull-up; the ring input is not configured yet. The key or paddle simply connects
-  the contact to the sleeve (GND) when closed.
-- With the classic key on a **mono** plug the ring is grounded by the plug, so the ring input reads LOW all the
-  time. That is harmless today (the firmware ignores the ring) and useful later: ring LOW at idle means
-  "straight key", ring HIGH at idle means "paddles" once its pull-up is enabled.
-
-**Firmware work still to do:** enable the ring pull-up and read the input, detect straight key vs paddles
-from its idle level, and add iambic keying (timed dits and dahs, squeeze handling). The decoder and the quality
-coach would then follow the generated elements instead of the raw key timing.
+- Each input goes to its GPIO through 330 Ω (R4/R5), with 10 nF (C3/C4) to GND. Both inputs use
+  internal pull-ups; the key or paddle connects the contact to the sleeve (GND) when closed.
+- Connect the key or paddles before powering the board. Do not insert or change plugs while powered:
+  inserting a mono plug after an open ring has been observed can look like a dah-paddle press.
+- A mono plug grounds the ring continuously. To detect paddles, the firmware must first see the ring
+  open, then see it close: send the first three dits of the startup `V` on the tip and its dah on the ring.
+  Before that first dah the tip is read as a straight key, so tap those initial dits individually.
+  If the dah paddle is held at power-up, release it before sending the startup sequence.
+- The first ring closure selects paddles; otherwise the first successful `VVV` locks in straight-key
+  mode. The selection persists through `<SK>` and subsequent activations. Power off before changing
+  key type. The paddle speed is fixed when detected; change the initial `ditUs` value in the sketch
+  to use another paddle speed.
 
 ---
 
@@ -290,13 +295,14 @@ can be missed. Contact bounce lasting longer than the lockout can produce stray 
 
 ### 9.3 Decoding
 
-- A mark longer than 2 dits is a dah, otherwise a dit (midpoint of 1 and 3).
+- For a straight key, a mark longer than 2 dits is a dah, otherwise a dit (midpoint of 1 and 3).
+  Paddles instead generate marks of one or three dits, separated by at least one dit.
 - Dots and dashes accumulate in `sym[]` (max 15 elements; extras are dropped silently). The truncated
   15-element pattern has no entry in the current Morse table, so an overlong character decodes as `?`.
 - **Character end:** gap longer than 2.5 dits → look up the pattern in the Morse table (unknown → `?`).
 - **Word end:** gap longer than 5 dits → emit a space (midpoint of 3 and 7).
 - **Speed:** starts at 80 ms (15 WPM), with a trusted dit length clamped to 25-400 ms (48-3 WPM).
-  **Only marks** feed the estimate; see the confidence rules below.
+  **Only straight-key marks** feed the estimate; see the confidence rules below. Paddle speed remains fixed.
 - After `<CMD>` the next decoded non-`<CMD>` item normally selects a command; only its first character is used,
   so other prosigns map to `<?>`. `<SK>` always takes the keyboard offline instead. Another `<CMD>` rearms
   command mode. A gap longer than five estimated dits after `<CMD>`'s final release cancels it if no
@@ -339,7 +345,7 @@ edges:       D0  U1  D2          U5              D = down edge, U = up edge
 ```
 
 In ideal timing, marks are 1 or 3 ticks and gaps are 1, 3 or 7 ticks (all odd), so expected down edges
-fall on even ticks and expected up edges on odd ticks. The firmware classifies the mark or gap first,
+fall on even ticks and expected up edges on odd ticks. For straight keys the firmware classifies the mark or gap first,
 then compares the edge with that class's expected time; it does not search arbitrary nearby ticks.
 
 **Scoring an edge** (`scoreEdge`):
@@ -352,6 +358,10 @@ then compares the edge with that class's expected time; it does not search arbit
 
 At 25 % the reference tracks slow drift and speed changes, while rushing, dragging and uneven spacing
 remain visible as phase error. Larger errors have bounded corrections.
+
+In paddle mode, generated marks and automatic one-dit gaps are not scored as operator errors.
+The reference re-anchors on generated edges; manually timed character and word gaps are still scored,
+so Q can fall for uneven spacing even though generated mark lengths are ideal.
 
 The first key-down after a pause longer than `PAUSE_DITS` (10 dits) **locks** the phase: the anchor is set to that
 edge and nothing is scored for it.
@@ -398,7 +408,7 @@ live-reference speed update between edges.
 | Constant | Default | Effect |
 |---|---|---|
 | `TONE_HZ` | 600 | sidetone pitch |
-| `DEBOUNCE_US` | 3000 | lockout after an edge; raise for bouncy keys |
+| `DEBOUNCE_US` | 3000 | straight-key edge lockout / paddle contact stability time; raise for bouncy keys |
 | `PHASE_GAIN` | 0.25 | how far the reference follows each edge (0 rigid … 1 full) |
 | `Q_GOOD` / `Q_BAD` | 0.10 / 0.40 | phase error (dits) mapped to green / red |
 | `PAUSE_DITS` | 10 | idle time after which the reference stops and re-locks |
@@ -423,7 +433,8 @@ The quality constants and `PHASE_GAIN` are first guesses.
 
 ## 11. Known limitations and things to know
 
-- **Straight key only for now.** The ring input is wired but not read; there is no iambic logic yet.
+- **Paddle speed:** fixed at detection; there is no runtime speed control. Initial startup dits are
+  read as straight-key marks until the first ring closure.
 - **Timing jitter:** USB and I2C run on the other core and do not directly stall key polling. Core 1 still
   has local processing costs (speed fitting, feedback and short queue copies), and both cores share memory/flash
   resources. Interrupt capture could further reduce timestamp jitter; actual timing needs hardware measurement.
@@ -480,7 +491,8 @@ and removes its temporary build files.
 
 Tests cover fresh speed confirmations, bounded updates, long holds, random tapping, 3-48 WPM changes,
 startup synchronization, core ownership, delayed/overflowing snapshots and USB text/command routing.
-They also cover command expiry at word gaps, in-progress selectors, rearming and timer wrap,
+They also cover paddle startup detection, held and squeezed contacts, element memory, fixed speed,
+spacing scores, command expiry at word gaps, in-progress selectors, rearming and timer wrap,
 boot-offline behavior, VVV reset rules, SK precedence, exact blue blink intervals,
 pending-key release and session invalidation during queue overflow or rapid reactivation.
 Mocks do not validate physical timing, SDK queue contention or host USB enumeration.
@@ -489,8 +501,6 @@ Mocks do not validate physical timing, SDK queue contention or host USB enumerat
 
 ## 12. Next steps
 
-- **Paddles:** read the ring input, detect the plug type from its idle level, add iambic keying; make the coach follow
-  the generated elements.
 - **Interrupt-driven edge timestamps** if measured local polling jitter needs further improvement.
 - **Tuning on the real hardware:** `PHASE_GAIN`, `Q_GOOD`, `Q_BAD`, `DEBOUNCE_US`, and the readability of the compact
   trace.
