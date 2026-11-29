@@ -17,9 +17,9 @@ firmware are in this folder:
 
 The PNG schematic is the authoritative **as-built hardware reference**. Component references and
 as-built values below follow that drawing. The installed OLED is confirmed as a 128×64 SH1106,
-and the fitted 68 Ω buzzer resistor (R1) is rated ½ W.
+and the fitted 68 Ω buzzer resistor (R3) is rated ½ W.
 
-> **Status.** The hardware has been built and works (with R1 = 68 Ω). The decoding logic, the display
+> **Status.** The hardware has been built and works (with R3 = 68 Ω). The decoding logic, the display
 > paging and the compact trace layout were syntax-checked against stub headers (including the Arduino IDE's
 > prototype hoisting) and exercised in a PC simulation (a perfectly keyed and a sloppily keyed "A"). The
 > compact 24-pixel trace layout, the timing constants (`PHASE_GAIN`, `Q_GOOD`, `Q_BAD`) and the real-world
@@ -121,10 +121,10 @@ key should have been down*, and it leaves room for three text rows.
 
 | Block | What | Notes |
 |---|---|---|
-| U2 | Waveshare RP2040-Zero | dual-core RP2040, 264 kB RAM, 2 MB flash, USB-C, WS2812 RGB LED on GP16; CPU clock follows the selected board-menu setting |
-| U1 | OLED, 128×64, SH1106, I²C | powered from the 3V3 pad |
+| U1 | Waveshare RP2040-Zero | dual-core RP2040, 264 kB RAM, 2 MB flash, USB-C, WS2812 RGB LED on GP16; CPU clock follows the selected board-menu setting |
+| U2 | OLED, 128×64, SH1106, I²C | powered from the 3V3 pad |
 | J1 | 3.5 mm stereo jack | tip = key / dit, ring = dah, sleeve = GND |
-| BZ1 | magnetic buzzer | coil measured 15.2 Ω, rated 1.5-15 V |
+| BZ1 | KY-006 magnetic buzzer | coil measured 15.2 Ω, rated 1.5-15 V |
 | Q1, R1, R2, R3, D1 | buzzer driver | see §6 |
 | R4, R5, C3, C4 | jack input protection | see §5 |
 | C1, C2, C5 | decoupling | see §7 |
@@ -146,14 +146,14 @@ key should have been down*, and it leaves room for three text rows.
 
 | Ref | Value | Role |
 |---|---|---|
-| R1 | 68 Ω, ½ W | buzzer current / volume |
+| R1 | 1 kΩ | base resistor of Q1 |
 | R2 | 100 kΩ | base pull-down of Q1 |
-| R3 | 1 kΩ | base resistor of Q1 |
+| R3 | 68 Ω, ½ W | buzzer current / volume |
 | R4, R5 | 330 Ω | series protection of the tip and ring inputs |
-| C1 | 100 nF | decoupling at the OLED supply |
-| C2 | 10 µF | bulk on the 3.3 V rail near the board |
+| C1 | 10 µF | bulk on the 3.3 V rail near the board |
+| C2 | 47 µF | bulk on the 5 V rail near the buzzer |
 | C3, C4 | 10 nF | filter on the tip and ring inputs |
-| C5 | 47 µF | bulk on the 5 V rail at the buzzer |
+| C5 | 100 nF | decoupling at the OLED supply |
 | Q1 | BC337 | NPN switch for the buzzer |
 | D1 | 1N4148 | flyback diode across the buzzer coil |
 
@@ -198,16 +198,16 @@ for the circuit.
 | Part | Value | Why |
 |---|---|---|
 | Q1 | BC337 | NPN low-side switch |
-| R3 | 1 kΩ | base current of about (3.3 V - 0.75 V) / 1 kΩ = 2.5 mA, within the pin's default 4 mA |
+| R1 | 1 kΩ | base current of about (3.3 V - 0.75 V) / 1 kΩ = 2.5 mA, within the pin's default 4 mA |
 | R2 | 100 kΩ | keeps Q1 off while the GPIO floats during reset and boot |
 | D1 | 1N4148 | absorbs the coil's voltage spike when Q1 turns off |
-| R1 | 68 Ω as built, ½ W | sets the volume and limits the coil current |
+| R3 | 68 Ω as built, ½ W | sets the volume and limits the coil current |
 
 - **Why 5 V:** the buzzer is rated 1.5-15 V, so 5 V is well inside its range, and taking the supply from the 5 V
   pad keeps the coil's current pulses off the small 3.3 V regulator that feeds the RP2040 and the OLED. The 5 V
   comes straight from USB, so the board must be powered over USB.
-- **Currents (estimates, 5 V, saturated transistor, Vce about 0.2-0.3 V):** with R1 = 68 Ω the coil gets roughly
-  57 mA at full voltage, and about half that on average at 600 Hz. R1 dissipates up to about 0.25 W
+- **Currents (estimates, 5 V, saturated transistor, Vce about 0.2-0.3 V):** with R3 = 68 Ω the coil gets roughly
+  57 mA at full voltage, and about half that on average at 600 Hz. R3 dissipates up to about 0.25 W
   while the transistor is on; the fitted part is rated ½ W.
 - **Idle level of GP15 must be LOW.** A HIGH level would energise the coil continuously. R2 covers reset and boot;
   during normal running `noTone()` should leave the pin LOW. Measure GP15 with a meter when the key is up; if it
@@ -217,9 +217,9 @@ for the circuit.
 
 ## 7. Supply and decoupling
 
-- **C1 (100 nF) at the OLED** and **C2 (10 µF) on the 3.3 V rail** supply fast current spikes and
+- **C5 (100 nF) at the OLED** and **C1 (10 µF) on the 3.3 V rail** supply fast current spikes and
   cover slower swings, respectively.
-- **C5 (47 µF)** on the 5 V rail near the buzzer smooths its current pulses.
+- **C2 (47 µF)** on the 5 V rail near the buzzer smooths its current pulses.
 - The RGB LED is on the board and needs no external supply wiring.
 
 ---
