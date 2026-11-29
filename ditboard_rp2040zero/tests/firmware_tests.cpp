@@ -165,6 +165,7 @@ void resetFixture() {
   ringChangedUs = ditChangedUs = 0;
   paddleMemory = 0;
   paddleDah = automaticPaddleGap = false;
+  paddleQueuedForGap = false;
   lastPaddleDah = true;
   symbolLength = 0;
   pendingWordSpace = awaitingCommandSelector = false;
@@ -696,6 +697,14 @@ void testPaddles() {
   testTime = start + 80000;
   loop1();
   assert(!sounding && phaseError == spacingError);
+
+  startPaddles();
+  paddleInputs(HIGH, HIGH);
+  testTime = lastEdgeUs + 3 * 80000;
+  loop1();
+  testTime += 120000;
+  paddleInputs(LOW, HIGH);
+  assert(sounding && phaseError > Q_GOOD);
 
   // A held paddle repeats, with exact one-dit gaps and a fixed speed.
   startPaddles();

@@ -89,6 +89,7 @@ bool ditCandidate = HIGH, ditStable = HIGH;
 unsigned long ditChangedUs = 0;
 unsigned int paddleMemory = 0;
 bool paddleDah = false, lastPaddleDah = true, automaticPaddleGap = false;
+bool paddleQueuedForGap = false;
 char morseSymbol[16];            // dots/dashes of the character being keyed
 int symbolLength = 0;            // elements in morseSymbol[]; extras beyond 15 are dropped
 bool pendingWordSpace = false;       // a character was just decoded: a word space may follow
@@ -937,25 +938,30 @@ void updatePaddleInputs(unsigned long nowUs, bool tip, bool ring) {
 
 void servicePaddles(unsigned long nowUs) {
   unsigned long elapsedUs = nowUs - lastEdgeUs;
+  unsigned int requested = paddleMemory | (ditStable == LOW ? 1 : 0) |
+                           (ringStable == LOW ? 2 : 0);
   if (lastKeyLevel == LOW) {
     if (elapsedUs >= (unsigned long)((paddleDah ? 3 : 1) * ditUs)) {
       handleKeyRelease(nowUs, elapsedUs);
       led(false);
       lastKeyLevel = HIGH;
       lastEdgeUs = nowUs;
+      paddleQueuedForGap = requested != 0;
     } else {
       updatePixel(nowUs, false);
     }
     return;
   }
 
-  unsigned int requested = paddleMemory | (ditStable == LOW ? 1 : 0) |
-                           (ringStable == LOW ? 2 : 0);
+  if (requested && elapsedUs < (unsigned long)ditUs) {
+    paddleQueuedForGap = true;
+  }
   if (requested && elapsedUs >= (unsigned long)ditUs) {
     paddleDah = requested == 3 ? !lastPaddleDah : requested == 2;
     lastPaddleDah = paddleDah;
     paddleMemory &= ~(paddleDah ? 2u : 1u);
-    automaticPaddleGap = elapsedUs < 2 * ditUs;
+    automaticPaddleGap = paddleQueuedForGap && elapsedUs < 2 * ditUs;
+    paddleQueuedForGap = false;
     handleKeyPress(nowUs, elapsedUs);
     led(true);
     lastKeyLevel = LOW;

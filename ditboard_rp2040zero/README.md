@@ -161,6 +161,8 @@ key should have been down*, and it leaves room for three text rows.
 
 - Each input goes to its GPIO through 330 Ω (R4/R5), with 10 nF (C3/C4) to GND. Both inputs use
   internal pull-ups; the key or paddle connects the contact to the sleeve (GND) when closed.
+- Connect the key or paddles before powering the board. Do not insert or change plugs while powered:
+  inserting a mono plug after an open ring has been observed can look like a dah-paddle press.
 - A mono plug grounds the ring continuously. To detect paddles, the firmware must first see the ring
   open, then see it close: send the first three dits of the startup `V` on the tip and its dah on the ring.
   Before that first dah the tip is read as a straight key, so tap those initial dits individually.
