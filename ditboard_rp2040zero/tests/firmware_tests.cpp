@@ -89,8 +89,14 @@ struct Adafruit_NeoPixel {
 };
 bool tud_mounted() { assert(testCore == 0); return mounted; }
 bool tud_hid_ready() { assert(testCore == 0); return hidReady; }
+const uint8_t KeyboardLayout_sv_SE[] = {0};
+const uint8_t KeyboardLayout_en_US[] = {0};
+const uint8_t* initializedLayout = nullptr;
 struct {
-  void begin() { assert(testCore == 0); }
+  void begin(const uint8_t* layout = KeyboardLayout_en_US) {
+    assert(testCore == 0);
+    initializedLayout = layout;
+  }
   int press(uint8_t key) {
     assert(testCore == 0 && mounted && hidReady);
     reports.push_back(key);
@@ -364,6 +370,12 @@ void testUsbRouting() {
   drainOutput();
   assert((reports == std::vector<int>{'A',0,' ',0,KEY_RETURN,0,KEY_BACKSPACE,0,
                                      '<',0,'A',0,'R',0,'>',0}));
+
+  resetOnlineFixture();
+  decode("-.--.");
+  drainOutput();
+  assert(serialText == "<KN>");
+  assert((reports == std::vector<int>{'<',0,'K',0,'N',0,'>',0}));
 
   const char* controlPatterns[] = {"-...-", "........"};
   const int controlKeys[] = {KEY_RETURN, KEY_BACKSPACE};
@@ -844,6 +856,7 @@ int main() {
   setup();
   timingSetup.join();
   assert(outputReady.load());
+  assert(initializedLayout == KEYBOARD_LAYOUT);
   assert(keyboardEpoch == 0 && reports.empty() && pixelRgb == 255);
   testSpeed();
   testCoreIsolationAndSnapshots();

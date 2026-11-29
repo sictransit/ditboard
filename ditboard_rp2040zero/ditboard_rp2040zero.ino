@@ -44,6 +44,7 @@ const int OLED_SCL  = 5;     // GP5 = I2C0 SCL
 const int LED_PIN   = -1;    // no plain LED on the Zero: set a pin here for an external key-down LED
 const uint16_t TONE_HZ = 600;                 // sidetone frequency
 const unsigned long DEBOUNCE_US = 3000;       // lockout after an accepted edge (see loop1())
+const uint8_t* const KEYBOARD_LAYOUT = KeyboardLayout_sv_SE; // match the host; use KeyboardLayout_en_US for US
 
 Adafruit_NeoPixel pixel(1, PIXEL_PIN, NEO_GRB + NEO_KHZ800);   // one pixel (if red and green look swapped: NEO_RGB)
 
@@ -762,7 +763,7 @@ void flushChar() {
 void setup() {
   queue_init(&outputQueue, sizeof(OutputEvent), OUTPUT_N);
   Serial.begin(115200);
-  Keyboard.begin();
+  Keyboard.begin(KEYBOARD_LAYOUT);
   Serial.println("Keyboard OFFLINE; key VVV to enable");
 
   Wire.setSDA(OLED_SDA);                  // I2C pins must be chosen before the first use of Wire

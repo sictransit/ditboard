@@ -47,7 +47,7 @@ If you are asked to modify this project, these are the facts that matter:
 | Arduino IDE trap | generated prototypes can precede custom type declarations; keep free-function signatures primitive or provide correctly placed declarations. `edgeIdx()` returns `int` for that reason |
 | Order matters | `scoreEdge()` must run **before** `dit` is adapted; the sidetone is switched **before** any slow work |
 | Key input | tip = straight key or dit; ring = dah; paddle mode is detected during startup and fixed until power-off |
-| USB HID | Pico SDK USB stack; US keyboard layout; queued press/release reports, serviced without `Keyboard.write()` delays |
+| USB HID | Pico SDK USB stack; Swedish keyboard layout by default; queued press/release reports, serviced without `Keyboard.write()` delays |
 | Keyboard safety gate | boot offline; `VVV` in one word enables HID, `<SK>` disables it; offline LED is blue, 1 second on / 1 second off |
 | Not implemented | Wi-Fi/Bluetooth |
 
@@ -229,8 +229,11 @@ for the circuit.
 5. First upload: hold **BOOT** while plugging in the USB-C cable. Use a data cable; a charge-only cable makes the
    board power up but never show up.
 6. Serial monitor at 115200 for the text stream (the baud rate is not used by native USB).
-7. Select a **US keyboard layout** on the host so punctuation matches. Open a blank text editor and focus it
-   before going online: decoded input goes to the focused application, including Enter and editing commands.
+7. Match the host keyboard layout to `KEYBOARD_LAYOUT` in the sketch. It defaults to
+   `KeyboardLayout_sv_SE` (Swedish); for a US host layout, change it to `KeyboardLayout_en_US` and
+   upload the sketch again. The setting affects USB output, not Serial or OLED text. Open a blank text
+   editor and focus it before going online: decoded input goes to the focused application, including Enter
+   and editing commands.
 8. The LED initially blinks blue. Key `VVV` without word gaps to enable USB keystrokes; key `<SK>` (`...-.-`) to disable them.
 
 USB output uses a 32-key queue on core 0 and sends at most one press or release report per loop pass, only when
@@ -449,7 +452,7 @@ The quality constants and `PHASE_GAIN` are first guesses.
   marks cannot disambiguate speed. Random input that genuinely mimics consistent Morse timing is indistinguishable
   from intentional keying; confidence rules reduce false acquisition, not eliminate that fundamental ambiguity.
 - **Unusual spacing** (e.g. Farnsworth) shows up as phase error, by design.
-- **USB keyboard:** US layout only by default; a different host layout can change punctuation. Input is sent to
+- **USB keyboard:** Swedish layout by default; a mismatched host layout can change punctuation. Input is sent to
   whichever application has focus while online. USB enumeration and physical host key delivery still need hardware testing.
 - **Safety gate, not authentication:** `VVV` is a public activation sequence, not a password. Input that decodes
   as three Vs can activate it. Check Serial/OLED decoding if activation fails at an unfamiliar speed.
@@ -470,7 +473,7 @@ The quality constants and `PHASE_GAIN` are first guesses.
 | Board never appears for upload | charge-only USB cable; hold BOOT while plugging in |
 | No USB keyboard output | key VVV in one word to go online; select Pico SDK USB stack, use a data cable, focus a text editor |
 | LED keeps blinking blue after VVV | check Serial/OLED shows three Vs, with no intervening character or word gap |
-| Wrong punctuation over USB | select a US keyboard layout on the host |
+| Wrong punctuation over USB | match the host layout to `KEYBOARD_LAYOUT` in the sketch |
 | Display blank or garbled | SDA/SCL wires, SH1106 vs SSD1306 constructor, that `Wire.setSDA/SCL` run before `u8g2.begin()` |
 | Display shifted by two pixels | wrong controller type (SSD1306 module) |
 | Stray `E` / `I` characters | raise `DEBOUNCE_US` to ~5000 |
