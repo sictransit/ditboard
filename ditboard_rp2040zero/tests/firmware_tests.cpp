@@ -176,6 +176,8 @@ void resetFixture() {
   lastPaddleDah = true;
   symbolLength = 0;
   pendingWordSpace = awaitingCommandSelector = false;
+  commandAckPhase = 0;
+  sounding = false;
   consecutiveOfflineVs = 0;
   keyboardEpoch = 0;
   offlineBlinkT = testTime;
@@ -354,6 +356,7 @@ void testUsbRouting() {
     assert(reports.empty());
     drainOutput();
     assert((reports == std::vector<int>{keys[i], 0}));
+    assert(sounding && commandAckPhase == 1);
     assert(!pendingWordSpace && !awaitingCommandSelector);
   }
   resetOnlineFixture();
@@ -361,6 +364,7 @@ void testUsbRouting() {
   decode(".-");
   drainOutput();
   assert(reports.empty() && serialText == "<?>");
+  assert(!sounding);
 
   resetOnlineFixture();
   decode(".-");
@@ -462,6 +466,7 @@ void testHelpCommand() {
   decode("..--..");
   drainOutput();
   assert(serialText == "<HELP>" + helpText && reports.empty());
+  assert(sounding && commandAckPhase == 1);
 
   resetOnlineFixture();
   decode("-.-.-");
@@ -530,6 +535,75 @@ void testHelpCommand() {
   drainOutput();
   assert(helpPosition == helpText.size());
   assert(reports[reports.size() - 2] == 'A');
+}
+
+void testCommandFeedback() {
+  resetOnlineFixture();
+  const unsigned long unit = (unsigned long)ditUs;
+  keyCharacter("-.-.-", unit);
+  assert(awaitingCommandSelector && pixelRgb == 255 && !sounding);
+  testTime += unit;
+  loop1();
+  assert(awaitingCommandSelector && pixelRgb == 255);
+  keyCharacter(".", unit); // E: End
+  assert(!awaitingCommandSelector && pixelRgb != 255 && sounding);
+  const unsigned long ackUnit = (unsigned long)ditUs;
+  testTime += ackUnit - 1;
+  loop1();
+  assert(sounding);
+  testTime++;
+  loop1();
+  assert(!sounding);
+  testTime += 3 * ackUnit - 1;
+  loop1();
+  assert(!sounding);
+  testTime++;
+  loop1();
+  assert(sounding);
+  testTime += ackUnit;
+  loop1();
+  assert(!sounding && commandAckPhase == 0);
+
+  resetOnlineFixture();
+  keyCharacter("-.-.-", unit);
+  testTime = lastEdgeUs + (unsigned long)(5 * ditUs) + 1;
+  loop1();
+  assert(!awaitingCommandSelector && pixelRgb != 255 && !sounding);
+
+  resetFixture();
+  const unsigned long offlineUnit = 40000;
+  ditUs = offlineUnit;
+  testTime += OFFLINE_BLINK_US;
+  loop1();
+  assert(pixelRgb == 0);
+  keyCharacter("-.-.-", offlineUnit);
+  assert(awaitingCommandSelector && pixelRgb == 255 && !sounding);
+  testTime = lastEdgeUs + (unsigned long)(5 * ditUs) + 1;
+  loop1();
+  assert(!awaitingCommandSelector && pixelRgb == 0 && !sounding);
+
+  resetOnlineFixture();
+  keyCharacter("-.-.-", unit);
+  keyCharacter(".", unit);
+  testTime += DEBOUNCE_US + 1;
+  testKey = LOW;
+  loop1();
+  assert(sounding && commandAckPhase == 0);
+  testTime += 2 * unit;
+  loop1();
+  assert(sounding);
+  testKey = HIGH;
+  loop1();
+  assert(!sounding);
+
+  resetOnlineFixture();
+  testTime = lastEdgeUs = ~0UL - unit / 2;
+  decode("-.-.-");
+  decode(".");
+  assert(sounding);
+  testTime += unit;
+  loop1();
+  assert(!sounding && commandAckPhase == 2);
 }
 
 void testCommandTimeout() {
@@ -980,6 +1054,7 @@ int main() {
   testCoreIsolationAndSnapshots();
   testUsbRouting();
   testHelpCommand();
+  testCommandFeedback();
   testCommandTimeout();
   testOfflineControls();
   testOfflineBlink();
