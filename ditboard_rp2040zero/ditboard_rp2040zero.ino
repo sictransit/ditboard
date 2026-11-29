@@ -36,7 +36,7 @@ U8G2_SH1106_128X64_NONAME_F_HW_I2C u8g2(U8G2_R0);
 
 // ---- pins and fixed settings ----
 const int KEY       = 14;    // GP14: jack tip, key (or dit paddle) to GND, internal pull-up (LOW = pressed)
-const int KEY_RING  = 13;    // GP13: jack ring (dah paddle), wired but not read yet
+const int KEY_RING  = 13;    // GP13: jack ring (dah paddle) to GND, internal pull-up
 const int BUZZER    = 15;    // GP15: tone() output into the base of the buzzer transistor
 const int PIXEL_PIN = 16;    // GP16: the onboard WS2812 RGB LED = quality indicator
 const int OLED_SDA  = 4;     // GP4 = I2C0 SDA
@@ -82,6 +82,13 @@ const std::map<std::string, const char*> MORSE = {
 bool lastKeyLevel = HIGH;        // last accepted key level, HIGH = key up
 unsigned long lastEdgeUs = 0;    // time of the last accepted edge (us)
 float ditUs = 80000;             // estimated dit length (us), starts at 15 WPM
+bool paddleMode = false, inputModeLocked = false, ringSeenOpen = false;
+bool ringCandidate = HIGH, ringStable = HIGH;
+unsigned long ringChangedUs = 0;
+bool ditCandidate = HIGH, ditStable = HIGH;
+unsigned long ditChangedUs = 0;
+unsigned int paddleMemory = 0;
+bool paddleDah = false, lastPaddleDah = true, automaticPaddleGap = false;
 char morseSymbol[16];            // dots/dashes of the character being keyed
 int symbolLength = 0;            // elements in morseSymbol[]; extras beyond 15 are dropped
 bool pendingWordSpace = false;       // a character was just decoded: a word space may follow
@@ -287,6 +294,9 @@ void updatePixel(unsigned long now, bool force) {
 void setKeyboardOnline(bool online) {
   consecutiveOfflineVs = 0;
   awaitingCommandSelector = false;
+  if (online) {
+    inputModeLocked = true;
+  }
   if (online == ((keyboardEpoch & 1) != 0)) {
     return;
   }
@@ -821,6 +831,7 @@ void setup1() {
     tight_loop_contents();
   }
   pinMode(KEY, INPUT_PULLUP);
+  pinMode(KEY_RING, INPUT_PULLUP);
   pinMode(BUZZER, OUTPUT);
   if (LED_PIN >= 0) {
     pinMode(LED_PIN, OUTPUT);
@@ -853,6 +864,10 @@ void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
     edgeCount = 0;
     pushEdge(nowUs);
     updatePixel(nowUs, (keyboardEpoch & 1) != 0);
+  } else if (paddleMode && automaticPaddleGap) {
+    referenceAnchorUs = nowUs;
+    pushEdge(nowUs);
+    updatePixel(nowUs, (keyboardEpoch & 1) != 0);
   } else {
     scoreEdge(nowUs, gapTicks(gapUs));
   }
@@ -861,12 +876,20 @@ void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
 void handleKeyRelease(unsigned long nowUs, unsigned long markUs) {
   noTone(BUZZER);
   anchorDown = false;
-  bool dah = markUs > 2 * ditUs;
-  scoreEdge(nowUs, dah ? 3 : 1);
+  bool dah = paddleMode ? paddleDah : markUs > 2 * ditUs;
+  if (paddleMode) {
+    referenceAnchorUs = nowUs;
+    pushEdge(nowUs);
+    updatePixel(nowUs, (keyboardEpoch & 1) != 0);
+  } else {
+    scoreEdge(nowUs, dah ? 3 : 1);
+  }
   if (symbolLength < 15) {
     morseSymbol[symbolLength++] = dah ? '-' : '.';
   }
-  adaptSpeed(markUs);
+  if (!paddleMode) {
+    adaptSpeed(markUs);
+  }
 }
 
 void processKeyUpTimeouts(unsigned long nowUs, unsigned long gapUs) {
@@ -889,11 +912,80 @@ void processKeyUpTimeouts(unsigned long nowUs, unsigned long gapUs) {
   }
 }
 
+void updatePaddleInputs(unsigned long nowUs, bool tip, bool ring) {
+  if (tip != ditCandidate) {
+    ditCandidate = tip;
+    ditChangedUs = nowUs;
+  }
+  if (ditStable != ditCandidate && nowUs - ditChangedUs >= DEBOUNCE_US) {
+    ditStable = ditCandidate;
+    if (ditStable == LOW) {
+      paddleMemory |= 1;
+    }
+  }
+  if (ring != ringCandidate) {
+    ringCandidate = ring;
+    ringChangedUs = nowUs;
+  }
+  if (ringStable != ringCandidate && nowUs - ringChangedUs >= DEBOUNCE_US) {
+    ringStable = ringCandidate;
+    if (ringStable == LOW) {
+      paddleMemory |= 2;
+    }
+  }
+}
+
+void servicePaddles(unsigned long nowUs) {
+  unsigned long elapsedUs = nowUs - lastEdgeUs;
+  if (lastKeyLevel == LOW) {
+    if (elapsedUs >= (unsigned long)((paddleDah ? 3 : 1) * ditUs)) {
+      handleKeyRelease(nowUs, elapsedUs);
+      led(false);
+      lastKeyLevel = HIGH;
+      lastEdgeUs = nowUs;
+    } else {
+      updatePixel(nowUs, false);
+    }
+    return;
+  }
+
+  unsigned int requested = paddleMemory | (ditStable == LOW ? 1 : 0) |
+                           (ringStable == LOW ? 2 : 0);
+  if (requested && elapsedUs >= (unsigned long)ditUs) {
+    paddleDah = requested == 3 ? !lastPaddleDah : requested == 2;
+    lastPaddleDah = paddleDah;
+    paddleMemory &= ~(paddleDah ? 2u : 1u);
+    automaticPaddleGap = elapsedUs < 2 * ditUs;
+    handleKeyPress(nowUs, elapsedUs);
+    led(true);
+    lastKeyLevel = LOW;
+    lastEdgeUs = nowUs;
+    return;
+  }
+  updatePixel(nowUs, false);
+  processKeyUpTimeouts(nowUs, elapsedUs);
+}
+
 void loop1() {
   bool keyLevel = digitalRead(KEY);
+  bool ringLevel = digitalRead(KEY_RING);
   unsigned long nowUs = micros();
+  updatePaddleInputs(nowUs, keyLevel, ringLevel);
+  if (!inputModeLocked && !paddleMode) {
+    if (ringStable == HIGH && ringLevel == HIGH) {
+      ringSeenOpen = true;
+    } else if (ringSeenOpen && ringStable == LOW && lastKeyLevel == HIGH) {
+      paddleMode = true;
+      inputModeLocked = true;
+      paddleMemory = (ditStable == LOW ? 1 : 0) | 2;
+      resetSpeedEvidence();
+    }
+  }
+  if (paddleMode) {
+    servicePaddles(nowUs);
+    return;
+  }
   unsigned long elapsedUs = nowUs - lastEdgeUs;
-
   if (keyLevel != lastKeyLevel && elapsedUs > DEBOUNCE_US) {
     if (keyLevel == LOW) {
       handleKeyPress(nowUs, elapsedUs);
