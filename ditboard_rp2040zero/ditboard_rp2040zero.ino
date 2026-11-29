@@ -45,6 +45,7 @@ const int LED_PIN   = -1;    // no plain LED on the Zero: set a pin here for an 
 const uint16_t TONE_HZ = 600;                 // sidetone frequency
 const unsigned long DEBOUNCE_US = 3000;       // lockout after an accepted edge (see loop1())
 const uint8_t* const KEYBOARD_LAYOUT = KeyboardLayout_sv_SE; // match the host; use KeyboardLayout_en_US for US
+const char* const FIRMWARE_VERSION = "0.1.0";
 
 Adafruit_NeoPixel pixel(1, PIXEL_PIN, NEO_GRB + NEO_KHZ800);   // one pixel (if red and green look swapped: NEO_RGB)
 
@@ -581,6 +582,9 @@ const int USB_KEY_N = 32;
 uint8_t usbKeys[USB_KEY_N];
 int usbKeyHead = 0, usbKeyCount = 0;
 bool usbKeyDown = false;
+std::string helpText;
+size_t helpPosition = 0;
+unsigned int helpEpoch = 0;
 
 void syncKeyboardState() {
   unsigned int epoch = keyboardState.load(std::memory_order_acquire);
@@ -588,6 +592,7 @@ void syncKeyboardState() {
     return;
   }
   usbKeyHead = usbKeyCount = 0;
+  helpPosition = helpText.size();
   usbEpoch = epoch;
   Serial.println((epoch & 1) ? "\nKeyboard ONLINE" : "\nKeyboard OFFLINE");
   drawStatus();
@@ -662,6 +667,53 @@ void sendKey(uint8_t key, const char* label, bool usb) {
   }
 }
 
+void sendHelp(bool usb) {
+  if (helpText.empty()) {
+    helpText = "\nDitBoard ";
+    helpText += FIRMWARE_VERSION;
+    helpText += "\nAuthor: Mike / SM5SYO\nHardware target: Waveshare RP2040-Zero (RP2040)\n"
+                "Morse (character: code):\n";
+    for (const auto& entry : MORSE) {
+      if (!strcmp(entry.second, "\n")) {
+        helpText += "Newline (BT)";
+      } else if (!strcmp(entry.second, "\b")) {
+        helpText += "Backspace (error)";
+      } else {
+        helpText += entry.second;
+      }
+      helpText += ": ";
+      helpText += entry.first;
+      helpText += "\n";
+    }
+    helpText += "Commands: <CMD> (-.-.-) followed by:\n"
+                "U ..- Up\nD -.. Down\nL .-.. Left\nR .-. Right\n"
+                "H .... Home\nE . End\nX -..- Delete\nT - Tab\nN -. Enter\n"
+                "? ..--.. Help\n"
+                "VVV (...- ...- ...-) Online; <SK> (...-.-) Offline\n";
+  }
+  emit("<HELP>");
+  Serial.print(helpText.c_str());
+  if (usb && tud_mounted()) {
+    helpPosition = 0;
+    helpEpoch = usbEpoch;
+  }
+}
+
+void serviceHelp() {
+  if (helpPosition >= helpText.size()) {
+    return;
+  }
+  if (!(usbEpoch & 1) || helpEpoch != usbEpoch ||
+      keyboardState.load(std::memory_order_acquire) != usbEpoch || !tud_mounted()) {
+    helpPosition = helpText.size();
+    return;
+  }
+  if (usbKeyCount < USB_KEY_N) {
+    char c = helpText[helpPosition++];
+    queueKey(c == '\n' ? KEY_RETURN : (uint8_t)c);
+  }
+}
+
 // ---- commands (arrow keys etc.) ----
 // Keyed as <CMD> (-.-.-) followed by one character. Send a USB key only when eligible,
 // and keep the readable name on Serial/OLED. Unknown commands send no USB key.
@@ -694,6 +746,9 @@ void sendCommand(char c, bool usb) {
       break;
     case 'N':
       sendKey(KEY_RETURN, "<ENTER>", usb);
+      break;
+    case '?':
+      sendHelp(usb);
       break;
     default:
       emit("<?>");
@@ -755,7 +810,7 @@ void publishDecodedSymbol(const char* text, bool printable) {
 void flushChar() {
   morseSymbol[symbolLength] = 0;
   auto it = MORSE.find(morseSymbol);
-  const char* text = (it != MORSE.end()) ? it->second : "?";
+  const char* text = (it != MORSE.end()) ? it->second : (awaitingCommandSelector ? "<?>" : "?");
   publishDecodedSymbol(text, isPrintableAscii(text));
   symbolLength = 0;
 }
@@ -801,6 +856,9 @@ void processOutputText(const char* text, bool command, bool usb, unsigned int ev
   bool usbEligible = usb && (usbEpoch & 1) &&
                      eventEpoch == usbEpoch &&
                      keyboardState.load(std::memory_order_acquire) == usbEpoch;
+  if (text[0]) {
+    helpPosition = helpText.size();
+  }
   if (command) {
     sendCommand(text[0], usbEligible);
   } else if (text[0]) {
@@ -825,6 +883,7 @@ void loop() {
     }
   }
   serviceKeyboard();
+  serviceHelp();
   serviceDisplay();
 }
 
