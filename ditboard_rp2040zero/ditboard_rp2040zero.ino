@@ -80,6 +80,7 @@ unsigned int keyboardEpoch = 0;    // core 1: odd = online, even = offline
 std::atomic<unsigned int> keyboardState{0};
 std::atomic<bool> ctrlMode{false};
 std::atomic<uint8_t> ctrlModifiers{0}; // bit 0 = left Ctrl, bit 1 = right Ctrl
+std::atomic<int> speedDeltaWpm{0};     // core 0 requests, core 1 applies in paddle mode
 const unsigned long OFFLINE_BLINK_US = 1000000;
 unsigned long offlineBlinkT = 0;
 bool offlineBlueOn = true;
@@ -734,7 +735,8 @@ void sendHelp(bool usb) {
     helpText += "Commands: <CMD> (-.-.-) followed by:\n"
                 "U ..- Up\nD -.. Down\nL .-.. Left\nR .-. Right\n"
                 "H .... Home\nE . End\nX -..- Delete\nT - Tab\nN -. Enter\n"
-                "C -.-. Toggle CTRL mode\n? ..--.. Help\n"
+                "C -.-. Toggle CTRL mode\nF ..-. Paddle +5 WPM\nS ... Paddle -5 WPM\n"
+                "? ..--.. Help\n"
                 "VVV (...- ...- ...-) Online; <SK> (...-.-) Offline\n";
   }
   emit("<HELP>");
@@ -775,6 +777,7 @@ const struct {
   {'H', KEY_HOME, "<HOME>"}, {'E', KEY_END, "<END>"},
   {'X', KEY_DELETE, "<DEL>"}, {'T', KEY_TAB, "<TAB>"},
   {'N', KEY_RETURN, "<ENTER>"}, {'C', 0, "<CTRL MODE>"}, {'?', 0, "<HELP>"},
+  {'F', 0, "<FASTER>"}, {'S', 0, "<SLOWER>"},
 };
 
 int commandIndex(char selector) {
@@ -796,6 +799,9 @@ void sendCommand(char c, bool usb) {
     usbKeyHead = usbKeyCount = 0;
     helpPosition = helpText.size();
     emit(enabled ? "<CTRL MODE>" : "<TEXT MODE>");
+  } else if (COMMANDS[index].selector == 'F' || COMMANDS[index].selector == 'S') {
+    speedDeltaWpm.fetch_add(COMMANDS[index].selector == 'F' ? 5 : -5, std::memory_order_acq_rel);
+    emit(COMMANDS[index].label);
   } else if (COMMANDS[index].key) {
     sendKey(COMMANDS[index].key, COMMANDS[index].label, usb);
   } else {
@@ -1136,8 +1142,21 @@ void servicePaddles(unsigned long nowUs) {
   updatePixel(nowUs, false);
 }
 
+void applySpeedRequest() {
+  int delta = speedDeltaWpm.exchange(0, std::memory_order_acq_rel);
+  if (!delta) {
+    return;
+  }
+  if (!paddleMode) {
+    return;
+  }
+  float wpm = constrain(roundf(1200000.0f / ditUs) + delta, 3.0f, 48.0f);
+  ditUs = constrain(1200000.0f / wpm, SPEED_MIN_DIT, SPEED_MAX_DIT);
+}
+
 void loop1() {
   syncCtrlModifiers();
+  applySpeedRequest();
   bool keyLevel = digitalRead(KEY);
   bool ringLevel = digitalRead(KEY_RING);
   unsigned long nowUs = micros();
