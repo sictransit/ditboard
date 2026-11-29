@@ -466,7 +466,7 @@ void testHelpCommand() {
   for (int i = 0; i < 100; i++) {
     loop();
   }
-  assert(usbKeyCount == USB_KEY_N && helpPosition < helpText.size());
+  assert(usbKeyCount == USB_KEY_N - (int)sizeof(OutputEvent::text) && helpPosition < helpText.size());
   assert(serialText.find("queue full") == std::string::npos);
   mounted = false;
   loop();
@@ -474,6 +474,35 @@ void testHelpCommand() {
   mounted = hidReady = true;
   drainOutput();
   assert((reports == std::vector<int>{0}));
+
+  resetOnlineFixture();
+  decode("-.-.-");
+  decode("..--..");
+  testCore = 0;
+  hidReady = false;
+  for (int i = 0; i < 100; i++) {
+    loop();
+  }
+  decode(".-.-.");
+  testCore = 0;
+  loop();
+  assert(helpPosition == helpText.size());
+  assert(serialText.find("queue full") == std::string::npos);
+  drainOutput();
+  assert((std::vector<int>(reports.end() - 8, reports.end()) ==
+          std::vector<int>{'<', 0, 'A', 0, 'R', 0, '>', 0}));
+
+  resetOnlineFixture();
+  decode("-.-.-");
+  decode("..--..");
+  testCore = 0;
+  loop();
+  loop();
+  decode("-.-.-");
+  testCore = 0;
+  loop();
+  assert(helpPosition == helpText.size() && awaitingCommandSelector);
+  drainOutput();
 
   resetOnlineFixture();
   decode("-.-.-");

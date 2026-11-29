@@ -708,7 +708,8 @@ void serviceHelp() {
     helpPosition = helpText.size();
     return;
   }
-  if (usbKeyCount < USB_KEY_N) {
+  // Leave room for one complete decoded output event if the user interrupts help.
+  if (usbKeyCount < USB_KEY_N - (int)sizeof(OutputEvent::text)) {
     char c = helpText[helpPosition++];
     queueKey(c == '\n' ? KEY_RETURN : (uint8_t)c);
   }
@@ -794,7 +795,7 @@ void publishDecodedSymbol(const char* text, bool printable) {
     if (!strcmp(text, "<CMD>")) {
       awaitingCommandSelector = true;
       special = true;
-      postOutput("", false, true, false);
+      postOutput("", true, true, false);
     } else if (awaitingCommandSelector) {
       awaitingCommandSelector = false;
       special = true;
@@ -856,11 +857,13 @@ void processOutputText(const char* text, bool command, bool usb, unsigned int ev
   bool usbEligible = usb && (usbEpoch & 1) &&
                      eventEpoch == usbEpoch &&
                      keyboardState.load(std::memory_order_acquire) == usbEpoch;
-  if (text[0]) {
+  if (text[0] || command) {
     helpPosition = helpText.size();
   }
   if (command) {
-    sendCommand(text[0], usbEligible);
+    if (text[0]) {
+      sendCommand(text[0], usbEligible);
+    }
   } else if (text[0]) {
     typeText(text, usbEligible);
   }
