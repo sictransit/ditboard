@@ -21,7 +21,6 @@
 #include <Adafruit_NeoPixel.h>
 #include <Keyboard.h>
 #include <tusb.h>
-#include <map>
 #include <string>
 #include <atomic>
 #include <pico/util/queue.h>
@@ -65,8 +64,11 @@ void led(bool on) {
 //   "-.-.-"    (CT / KA)        -> "<CMD>" enters command mode: the NEXT character
 //                                           selects a command (see sendCommand()).
 // <SK> (...-.-) always returns the keyboard offline, even in command mode.
-// std::map is fine on the RP2040 (RAM is plentiful); it would not be on a small AVR.
-const std::map<std::string, const char*> MORSE = {
+// Keep declaration order for the help legend.
+const struct {
+  const char* pattern;
+  const char* text;
+} MORSE[] = {
   {".-","A"},{"-...","B"},{"-.-.","C"},{"-..","D"},{".","E"},{"..-.","F"},
   {"--.","G"},{"....","H"},{"..","I"},{".---","J"},{"-.-","K"},{".-..","L"},
   {"--","M"},{"-.","N"},{"---","O"},{".--.","P"},{"--.-","Q"},{".-.","R"},
@@ -674,15 +676,15 @@ void sendHelp(bool usb) {
     helpText += "\nAuthor: Mike / SM5SYO\nHardware target: Waveshare RP2040-Zero (RP2040)\n"
                 "Morse (character: code):\n";
     for (const auto& entry : MORSE) {
-      if (!strcmp(entry.second, "\n")) {
+      if (!strcmp(entry.text, "\n")) {
         helpText += "Newline (BT)";
-      } else if (!strcmp(entry.second, "\b")) {
+      } else if (!strcmp(entry.text, "\b")) {
         helpText += "Backspace (error)";
       } else {
-        helpText += entry.second;
+        helpText += entry.text;
       }
       helpText += ": ";
-      helpText += entry.first;
+      helpText += entry.pattern;
       helpText += "\n";
     }
     helpText += "Commands: <CMD> (-.-.-) followed by:\n"
@@ -810,8 +812,13 @@ void publishDecodedSymbol(const char* text, bool printable) {
 // Decode one completed Morse pattern and publish its output snapshot.
 void flushChar() {
   morseSymbol[symbolLength] = 0;
-  auto it = MORSE.find(morseSymbol);
-  const char* text = (it != MORSE.end()) ? it->second : (awaitingCommandSelector ? "<?>" : "?");
+  const char* text = awaitingCommandSelector ? "<?>" : "?";
+  for (const auto& entry : MORSE) {
+    if (!strcmp(entry.pattern, morseSymbol)) {
+      text = entry.text;
+      break;
+    }
+  }
   publishDecodedSymbol(text, isPrintableAscii(text));
   symbolLength = 0;
 }

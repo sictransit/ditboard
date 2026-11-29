@@ -6,7 +6,6 @@
 #include <cstring>
 #include <deque>
 #include <iostream>
-#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -424,15 +423,21 @@ void testHelpCommand() {
   assert(serialText == "<HELP>" + helpText);
   assert(helpText.find("DitBoard 0.1.0\nAuthor: Mike / SM5SYO\n") != std::string::npos);
   assert(helpText.find("Waveshare RP2040-Zero (RP2040)") != std::string::npos);
+  size_t legendPosition = helpText.find("Morse (character: code):\n");
   for (const auto& entry : MORSE) {
-    std::string label = entry.second;
+    std::string label = entry.text;
     if (label == "\n") {
       label = "Newline (BT)";
     } else if (label == "\b") {
       label = "Backspace (error)";
     }
-    assert(helpText.find(label + ": " + entry.first + "\n") != std::string::npos);
+    auto next = helpText.find("\n" + label + ": " + entry.pattern + "\n", legendPosition);
+    assert(next != std::string::npos);
+    legendPosition = next + 1;
   }
+  assert(helpText.find("\nA: .-\nB: -...\n") != std::string::npos);
+  assert(helpText.find("\nZ: --..\n0: -----\n1: .----\n") != std::string::npos);
+  assert(helpText.find("\n<AR>: .-.-.\n<SK>: ...-.-\n") != std::string::npos);
   const char* commands[] = {"U ..- Up", "D -.. Down", "L .-.. Left", "R .-. Right",
                             "H .... Home", "E . End", "X -..- Delete", "T - Tab",
                             "N -. Enter", "? ..--.. Help"};
