@@ -466,7 +466,8 @@ void testHelpCommand() {
   assert(helpText.find("\n<AR>: .-.-.\n<SK>: ...-.-\n") != std::string::npos);
   const char* commands[] = {"U ..- Up", "D -.. Down", "L .-.. Left", "R .-. Right",
                             "H .... Home", "E . End", "X -..- Delete", "T - Tab",
-                            "N -. Enter", "C -.-. Toggle CTRL mode", "? ..--.. Help"};
+                            "N -. Enter", "C -.-. Toggle CTRL mode",
+                            "F ..-. Paddle +5 WPM", "S ... Paddle -5 WPM", "? ..--.. Help"};
   for (const char* command : commands) {
     assert(helpText.find(std::string(command) + "\n") != std::string::npos);
   }
@@ -867,6 +868,32 @@ void testOfflineBacklog() {
   assert((reports == std::vector<int>{'B',0}));
 }
 
+void testPaddleSpeedCommands() {
+  resetOnlineFixture();
+  paddleMode = true;
+  ditUs = 80000;
+  decode("-.-.-");
+  decode("..-.");
+  drainOutput();
+  assert(serialText == "<FASTER>");
+  applySpeedRequest();
+  assert(fabsf(ditUs - 60000) < 1);
+  decode("-.-.-");
+  decode("...");
+  decode("-.-.-");
+  decode("...");
+  drainOutput();
+  applySpeedRequest();
+  assert(fabsf(ditUs - 120000) < 1);
+
+  resetOnlineFixture();
+  decode("-.-.-");
+  decode("..-.");
+  drainOutput();
+  applySpeedRequest();
+  assert(fabsf(ditUs - 80000) < 1);
+}
+
 void testCtrlMode() {
   resetOnlineFixture();
   decode("-.-.-");
@@ -1235,7 +1262,7 @@ int main() {
   testOfflineBlink();
   testOfflineBacklog();
   testCtrlMode();
-  testPaddles();
+  testPaddleSpeedCommands();  testPaddles();
   std::cout << "PASS: speed confidence/outliers/random tapping/3-48 WPM changes, "
                "core isolation, snapshots, USB routing, command timeout, offline controls/blink/backlog, paddles\n";
 }

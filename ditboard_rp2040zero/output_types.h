@@ -1,0 +1,28 @@
+// Types passed from core 1 (timing/decoding) to core 0 (USB, Serial, OLED).
+// Kept in a header so they precede every Arduino IDE-generated prototype.
+#pragma once
+
+// ---- edge history for the trace: where the key really went vs. the reference ----
+// One record per accepted edge; reference values are captured before mark-speed
+// adaptation. The trace evaluates these snapshots, not every live-reference update.
+struct Edge {
+  unsigned long t;                 // accepted edge's polling timestamp (us)
+  unsigned long anchor;            // reference anchor after this edge (us)
+  float ditUs;                     // dit estimate recorded at this edge, before adaptation
+  bool down;                       // true = key-down edge (reference starts "negative")
+};
+const int EDGE_N = 32;             // more than the ~21 edges in the 21-dit trace window
+
+// ---- bounded core 1 -> core 0 output, including immutable trace snapshots ----
+struct OutputEvent {
+  char text[8];
+  bool command;
+  bool trace;
+  bool usb;                        // eligible when decoded; offline/control events never qualify
+  unsigned int keyboardEpoch;
+  float ditUs, phaseErrorDits;
+  unsigned long t;
+  int edgeCount;
+  Edge edges[EDGE_N];
+};
+const int OUTPUT_N = 8;            // queue capacity in events

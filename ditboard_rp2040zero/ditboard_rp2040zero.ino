@@ -25,9 +25,17 @@
 #include <atomic>
 #include <pico/util/queue.h>
 #include "morse_table.h"
+#include "output_types.h"
 
 bool core1_separate_stack = true;  // retain an 8 KB stack on each core
+
+// ---- state shared between the cores (all atomic) ----
 std::atomic<bool> outputReady{false};
+std::atomic<unsigned int> outputDropped{0};   // core 1 counts drops, core 0 reports them
+std::atomic<unsigned int> keyboardState{0};
+std::atomic<bool> ctrlMode{false};
+std::atomic<uint8_t> ctrlModifiers{0};        // bit 0 = left Ctrl, bit 1 = right Ctrl
+std::atomic<int> speedDeltaWpm{0};            // core 0 requests, core 1 applies in paddle mode
 
 // SH1106 128x64, I2C, "F" = full frame buffer in RAM (1 KB). Uses the hardware I2C
 // object Wire (I2C0); its pins are set in setup() before the display is started.
@@ -57,10 +65,9 @@ void led(bool on) {
   }
 }
 
-// ---- decoder state (core 1 only) ----
+// ---- key input and paddle state (core 1 only) ----
 bool lastKeyLevel = HIGH;        // last accepted key level, HIGH = key up
 unsigned long lastEdgeUs = 0;    // time of the last accepted edge (us)
-float ditUs = 80000;             // estimated dit length (us), starts at 15 WPM
 bool paddleMode = false, inputModeLocked = false, ringSeenOpen = false;
 bool ringCandidate = HIGH, ringStable = HIGH;
 unsigned long ringChangedUs = 0;
@@ -69,17 +76,19 @@ unsigned long ditChangedUs = 0;
 unsigned int paddleMemory = 0;
 bool paddleDah = false, lastPaddleDah = true, automaticPaddleGap = false;
 bool paddleQueuedForGap = false;
+
+// ---- decoder state (core 1 only) ----
+float ditUs = 80000;             // estimated dit length (us), starts at 15 WPM
 char morseSymbol[16];            // dots/dashes of the character being keyed
 int symbolLength = 0;            // elements in morseSymbol[]; extras beyond 15 are dropped
 bool pendingWordSpace = false;       // a character was just decoded: a word space may follow
 bool awaitingCommandSelector = false; // waiting for a command selector until a word gap
 int commandAckPhase = 0;         // 0 = idle, 1 = first dit, 2 = character gap, 3 = second dit
 unsigned long commandAckStartUs = 0, commandAckDitUs = 0;
+
+// ---- online/offline keyboard state (core 1 only) ----
+unsigned int keyboardEpoch = 0;    // odd = online, even = offline
 int consecutiveOfflineVs = 0;
-unsigned int keyboardEpoch = 0;    // core 1: odd = online, even = offline
-std::atomic<unsigned int> keyboardState{0};
-std::atomic<bool> ctrlMode{false};
-std::atomic<uint8_t> ctrlModifiers{0}; // bit 0 = left Ctrl, bit 1 = right Ctrl
 const unsigned long OFFLINE_BLINK_US = 1000000;
 unsigned long offlineBlinkT = 0;
 bool offlineBlueOn = true;
@@ -301,16 +310,7 @@ void setKeyboardOnline(bool online) {
   updatePixel(micros(), true);
 }
 
-// ---- edge history for the trace: where the key really went vs. the reference ----
-// One record per accepted edge; reference values are captured before mark-speed
-// adaptation. The trace evaluates these snapshots, not every live-reference update.
-struct Edge {
-  unsigned long t;                 // accepted edge's polling timestamp (us)
-  unsigned long anchor;            // reference anchor after this edge (us)
-  float ditUs;                       // dit estimate recorded at this edge, before adaptation
-  bool down;                       // true = key-down edge (reference starts "negative")
-};
-const int EDGE_N = 32;             // more than the ~21 edges in the 21-dit trace window
+// ---- edge history for the trace (Edge is defined in output_types.h) ----
 Edge edges[EDGE_N];
 int edgeHead = 0, edgeCount = 0;   // next write slot / number of valid records
 
@@ -329,21 +329,8 @@ int edgeIdx(int i) {
   return (edgeHead + EDGE_N - edgeCount + i) % EDGE_N;
 }
 
-// ---- bounded core 1 -> core 0 output, including immutable trace snapshots ----
-struct OutputEvent {
-  char text[8];
-  bool command;
-  bool trace;
-  bool usb;                        // eligible when decoded; offline/control events never qualify
-  unsigned int keyboardEpoch;
-  float ditUs, phaseErrorDits;
-  unsigned long t;
-  int edgeCount;
-  Edge edges[EDGE_N];
-};
-const int OUTPUT_N = 8;
+// ---- bounded core 1 -> core 0 output (OutputEvent is defined in output_types.h) ----
 queue_t outputQueue;
-std::atomic<unsigned int> outputDropped{0};
 unsigned int reportedOutputDropped = 0; // core 0 only
 unsigned int usbEpoch = 0;         // core 0's last observed keyboard session
 float displayDitUs = 80000.0f, displayPhaseErrorDits = Q_GOOD;
@@ -734,7 +721,8 @@ void sendHelp(bool usb) {
     helpText += "Commands: <CMD> (-.-.-) followed by:\n"
                 "U ..- Up\nD -.. Down\nL .-.. Left\nR .-. Right\n"
                 "H .... Home\nE . End\nX -..- Delete\nT - Tab\nN -. Enter\n"
-                "C -.-. Toggle CTRL mode\n? ..--.. Help\n"
+                "C -.-. Toggle CTRL mode\nF ..-. Paddle +5 WPM\nS ... Paddle -5 WPM\n"
+                "? ..--.. Help\n"
                 "VVV (...- ...- ...-) Online; <SK> (...-.-) Offline\n";
   }
   emit("<HELP>");
@@ -775,6 +763,7 @@ const struct {
   {'H', KEY_HOME, "<HOME>"}, {'E', KEY_END, "<END>"},
   {'X', KEY_DELETE, "<DEL>"}, {'T', KEY_TAB, "<TAB>"},
   {'N', KEY_RETURN, "<ENTER>"}, {'C', 0, "<CTRL MODE>"}, {'?', 0, "<HELP>"},
+  {'F', 0, "<FASTER>"}, {'S', 0, "<SLOWER>"},
 };
 
 int commandIndex(char selector) {
@@ -796,6 +785,9 @@ void sendCommand(char c, bool usb) {
     usbKeyHead = usbKeyCount = 0;
     helpPosition = helpText.size();
     emit(enabled ? "<CTRL MODE>" : "<TEXT MODE>");
+  } else if (COMMANDS[index].selector == 'F' || COMMANDS[index].selector == 'S') {
+    speedDeltaWpm.fetch_add(COMMANDS[index].selector == 'F' ? 5 : -5, std::memory_order_acq_rel);
+    emit(COMMANDS[index].label);
   } else if (COMMANDS[index].key) {
     sendKey(COMMANDS[index].key, COMMANDS[index].label, usb);
   } else {
@@ -1136,8 +1128,21 @@ void servicePaddles(unsigned long nowUs) {
   updatePixel(nowUs, false);
 }
 
+void applySpeedRequest() {
+  int delta = speedDeltaWpm.exchange(0, std::memory_order_acq_rel);
+  if (!delta) {
+    return;
+  }
+  if (!paddleMode) {
+    return;
+  }
+  float wpm = constrain(roundf(1200000.0f / ditUs) + delta, 3.0f, 48.0f);
+  ditUs = constrain(1200000.0f / wpm, SPEED_MIN_DIT, SPEED_MAX_DIT);
+}
+
 void loop1() {
   syncCtrlModifiers();
+  applySpeedRequest();
   bool keyLevel = digitalRead(KEY);
   bool ringLevel = digitalRead(KEY_RING);
   unsigned long nowUs = micros();

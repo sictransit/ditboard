@@ -14,6 +14,7 @@ firmware are in this folder:
 
 - `ditboard_rp2040zero.ino`: the Arduino firmware entry point
 - `morse_table.h`: the ordered Morse-pattern lookup table used by the firmware and help legend
+- `output_types.h`: the `Edge` and `OutputEvent` types passed from core 1 to core 0
 - `ditboard_rp2040zero_schematic.png`: the circuit diagram
 
 The PNG schematic is the authoritative **as-built hardware reference**. Component references and
@@ -82,6 +83,7 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
   labels such as `<UP>` appear only on Serial/OLED. `C` (`-.-.`) toggles an alternate Ctrl mode:
   straight-key marks and paddle dits hold left Ctrl; paddle dahs hold right Ctrl. Text decoding continues
   locally, but does not type while this mode is active. Repeating `<CMD> C` returns to text mode.
+  `<CMD> F` (`..-.`) / `<CMD> S` (`...`) raise / lower the paddle keyer speed by 5 WPM (3-48 WPM; paddle mode only).
   `<CMD>` followed by `?` (`..--..`) prints firmware version, author, hardware target and the Morse/command
   legend on Serial, and types it over USB when online, connected, and in text mode; the OLED shows `<HELP>`.
   The hardware identification describes the configured target, not a
