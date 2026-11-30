@@ -20,6 +20,8 @@ int pixelRgb = 0;
 std::string serialText;
 std::vector<int> reports;
 std::vector<int> heldKeys;
+bool keyOutput = false;
+std::vector<char> timingOutput;
 
 #define HIGH true
 #define LOW false
@@ -48,9 +50,22 @@ template<class T> T constrain(T value, T low, T high) {
 unsigned long micros() { return testTime; }
 bool digitalRead(int pin) { assert(testCore == 1); return pin == 13 ? testRing : testKey; }
 void pinMode(int, int) { assert(testCore == 1); }
-void digitalWrite(int, int) { assert(testCore == 1); }
-void tone(int, int) { assert(testCore == 1); sounding = true; }
-void noTone(int) { assert(testCore == 1); sounding = false; }
+void digitalWrite(int pin, int value) {
+  assert(testCore == 1);
+  assert(pin == 12);
+  keyOutput = value;
+  timingOutput.push_back(value ? 'K' : 'k');
+}
+void tone(int, int) {
+  assert(testCore == 1);
+  sounding = true;
+  timingOutput.push_back('T');
+}
+void noTone(int) {
+  assert(testCore == 1);
+  sounding = false;
+  timingOutput.push_back('t');
+}
 void tight_loop_contents() { std::this_thread::yield(); }
 
 struct {
@@ -83,7 +98,7 @@ struct Adafruit_NeoPixel {
   void begin() { assert(testCore == 1); }
   void setBrightness(int) { assert(testCore == 1); }
   void clear() { assert(testCore == 1); pixelRgb = 0; }
-  void show() { assert(testCore == 1); }
+  void show() { assert(testCore == 1); timingOutput.push_back('P'); }
   int Color(int red, int green, int blue) {
     assert(testCore == 1);
     return (red << 16) | (green << 8) | blue;
@@ -200,6 +215,8 @@ void resetFixture() {
   pendingWordSpace = awaitingCommandSelector = false;
   commandAckPhase = 0;
   sounding = false;
+  keyOutput = false;
+  timingOutput.clear();
   consecutiveOfflineVs = 0;
   keyboardEpoch = 0;
   offlineBlinkT = testTime;
@@ -1244,6 +1261,63 @@ void testPaddles() {
   assert(sounding && paddleDah);
 }
 
+void testKeyDownOutput() {
+  for (bool online : {false, true}) {
+    resetFixture();
+    if (online) {
+      keyboardEpoch = 1;
+      keyboardState.store(1);
+    }
+    testTime += 80000;
+    testKey = LOW;
+    loop1();
+    assert(keyOutput && sounding);
+    assert(timingOutput.size() >= 3 && timingOutput[0] == 'K' &&
+           timingOutput[1] == 'T' && timingOutput[2] == 'P');
+
+    timingOutput.clear();
+    testTime += DEBOUNCE_US - 1;
+    testKey = HIGH;
+    loop1();
+    assert(keyOutput && sounding);
+    assert(std::find(timingOutput.begin(), timingOutput.end(), 'k') == timingOutput.end());
+    testKey = LOW;
+    loop1();
+    timingOutput.clear();
+    testTime = lastEdgeUs + 80000;
+    testKey = HIGH;
+    loop1();
+    assert(!keyOutput && !sounding);
+    assert(timingOutput.size() >= 2 && timingOutput[0] == 'k' && timingOutput[1] == 't');
+
+    timingOutput.clear();
+    startCommandAck();
+    for (int i = 0; i < 3; i++) {
+      testTime += commandAckDitUs * (commandAckPhase == 2 ? 3 : 1);
+      serviceCommandAck(testTime);
+    }
+    assert(!keyOutput && !sounding && commandAckPhase == 0);
+    assert((timingOutput == std::vector<char>{'T', 't', 'T', 't'}));
+  }
+
+  startPaddles();
+  assert(keyOutput && sounding);
+  unsigned long start = lastEdgeUs;
+  paddleInputs(HIGH, HIGH);
+  assert(keyOutput); // Releasing the paddle does not truncate the generated mark.
+  timingOutput.clear();
+  testTime = start + 3 * 80000;
+  loop1();
+  assert(!keyOutput && !sounding);
+  assert(timingOutput.size() >= 2 && timingOutput[0] == 'k' && timingOutput[1] == 't');
+  timingOutput.clear();
+  paddleInputs(LOW, HIGH);
+  testTime = lastEdgeUs + 80000;
+  loop1();
+  assert(keyOutput && sounding && !paddleDah);
+  assert(timingOutput.size() >= 2 && timingOutput[0] == 'K' && timingOutput[1] == 'T');
+}
+
 int main() {
   outputReady.store(false);
   std::thread timingSetup([] { testCore = 1; setup1(); });
@@ -1252,6 +1326,8 @@ int main() {
   assert(outputReady.load());
   assert(initializedLayout == KEYBOARD_LAYOUT);
   assert(keyboardEpoch == 0 && reports.empty() && pixelRgb == 255);
+  assert(!keyOutput);
+  testKeyDownOutput();
   testSpeed();
   testCoreIsolationAndSnapshots();
   testUsbRouting();
