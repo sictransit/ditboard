@@ -343,6 +343,13 @@ To inspect the input filter separately, move CH3 from GP16 to the jack tip befor
 GP16 bursts include colour refreshes, so burst occurrence alone does not indicate a light transition;
 use WS2812 decoding or an optical sensor to measure actual LED behaviour.
 
+**Measurement note (2026-11-30):** A straight-key `V` was captured with CH1 on GP12, CH2 at the
+jack tip and CH3 on GP14. No extra accepted edges were apparent at that time scale. On one zoomed
+key-down, cursors measured about 4.6 µs from the initial jack transition to the GP12 marker.
+The input traces showed brief ringing; its cause and the effect of the input capacitor were not
+isolated. These captures do not establish worst-case latency or bounce duration, especially on release.
+No debounce change was indicated by this observation and practical use.
+
 ### 9.3 Decoding
 
 - For a straight key, a mark longer than 2 dits is a dah, otherwise a dit (midpoint of 1 and 3).
