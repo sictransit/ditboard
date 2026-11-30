@@ -60,8 +60,8 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
 
 ## 2. What it does
 
-- **Sidetone:** 600 Hz on a magnetic buzzer while the key is down. An optional external LED can show
-  key-down too (`LED_PIN`; the board itself has no plain LED).
+- **Sidetone:** 600 Hz on a magnetic buzzer while the key is down. GP12 exposes accepted key-down
+  status for an oscilloscope or an external LED with a series resistor (`LED_PIN`; no plain onboard LED).
 - **Decoder:** dots and dashes → characters, printed on Serial (115200 baud) and on the OLED; typed over USB only online.
 - **Offline/online:** startup is offline. Three consecutive decoded `V` characters (`...-` each) in one word
   activate USB output. Another character or a word gap (over five estimated dits) resets a partial activation.
@@ -145,7 +145,7 @@ key should have been down*, and it leaves room for three text rows.
 | Buzzer drive | GP15 | `tone()` square wave into the transistor base |
 | OLED SDA / SCL | GP4 / GP5 | I²C0, the Arduino-Pico default pair |
 | Quality indicator | GP16 | the onboard WS2812; no wiring |
-| Key-down LED | none | board has no plain LED; set `LED_PIN` for an external one |
+| Accepted key-down output | GP12 | `LED_PIN`: HIGH = down, LOW = up; optional external LED with series resistor |
 | 3.3 V | 3V3 pad | OLED supply |
 | 5 V | 5V pad | buzzer supply (USB 5 V) |
 
@@ -312,6 +312,44 @@ A level change during the lockout is accepted later only if the new level is sti
 can be missed. Contact bounce lasting longer than the lockout can produce stray edges. If you see stray
 `E` or `I` characters, raise the constant to about 5 ms before adding hardware.
 
+#### Oscilloscope baseline
+
+GP12 is unused by the as-built circuit and now provides a 3.3 V logic output: HIGH for an accepted
+straight-key mark or a generated paddle mark, LOW for key-up. It works online and offline and stays
+LOW during command acknowledgement tones. The output latch is set LOW before enabling the pin as
+an output at startup; before firmware initialization the pad is not driven. Set `LED_PIN` to `-1`
+to disable it, or choose another unused GPIO if GP12 is occupied in your build.
+
+The marker switches at the start of `handleKeyPress()` / `handleKeyRelease()`, before
+`tone()` / `noTone()`, phase scoring, speed adaptation or NeoPixel updates. It follows the firmware's
+accepted/generated state, not raw contact bounce. The recorded edge timestamp is sampled earlier
+in the polling pass, so this is a physical acceptance marker, not an exact reproduction of `micros()`.
+
+For a four-channel capture, use:
+
+| Channel | Probe point | What to compare |
+|---|---|---|
+| CH1 | GP14, MCU side of R4/C3 | filtered key input; falling edge = contact closed |
+| CH2 | GP12 | accepted key state; rising edge = key-down |
+| CH3 | GP16 | WS2812 data bursts at 800 kbit/s, not a simple LED-on waveform |
+| CH4 | GP15, MCU side of R3 | 600 Hz buzzer drive; includes command acknowledgement tones |
+
+Use high-impedance x10 probes and connect all probe grounds only to board GND / jack sleeve.
+Check earth-referenced scope and USB grounding first; do not connect a transmitter keying voltage
+to these GPIOs. Compare GP14 falling/rising edges with GP12 rising/falling edges, respectively,
+and measure delay and jitter across repeated presses and releases, both online and offline.
+In paddle mode GP12 shows generated marks, not paddle-contact duration.
+To inspect the input filter separately, move CH3 from GP16 to the jack tip before R4.
+GP16 bursts include colour refreshes, so burst occurrence alone does not indicate a light transition;
+use WS2812 decoding or an optical sensor to measure actual LED behaviour.
+
+**Measurement note (2026-11-30):** A straight-key `V` was captured with CH1 on GP12, CH2 at the
+jack tip and CH3 on GP14. No extra accepted edges were apparent at that time scale. On one zoomed
+key-down, cursors measured about 4.6 µs from the initial jack transition to the GP12 marker.
+The input traces showed brief ringing; its cause and the effect of the input capacitor were not
+isolated. These captures do not establish worst-case latency or bounce duration, especially on release.
+No debounce change was indicated by this observation and practical use.
+
 ### 9.3 Decoding
 
 - For a straight key, a mark longer than 2 dits is a dah, otherwise a dit (midpoint of 1 and 3).
@@ -443,7 +481,7 @@ live-reference speed update between edges.
 | `PX_PER_DIT` | 6 | trace time scale |
 | `ROWS`, `TRACE_Y`, `KEY_Y/H`, `REF_Y/H` | 3, 40, 41/14, 57/4 | display geometry (keep `TRACE_Y` a multiple of 8) |
 | `setBrightness` | 40 | RGB LED brightness (0-255) |
-| `LED_PIN` | -1 | set to a pin for an external key-down LED |
+| `LED_PIN` | 12 | accepted key-down scope/LED output; `-1` disables it |
 | `DISPLAY_FONT`, `CHAR_W`, `ROW_H` | 6x10, 6, 10 | text geometry; change together |
 
 The quality constants and `PHASE_GAIN` are first guesses.

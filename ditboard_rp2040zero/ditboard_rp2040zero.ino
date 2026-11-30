@@ -49,7 +49,7 @@ const int BUZZER    = 15;    // GP15: tone() output into the base of the buzzer 
 const int PIXEL_PIN = 16;    // GP16: the onboard WS2812 RGB LED = quality indicator
 const int OLED_SDA  = 4;     // GP4 = I2C0 SDA
 const int OLED_SCL  = 5;     // GP5 = I2C0 SCL
-const int LED_PIN   = -1;    // no plain LED on the Zero: set a pin here for an external key-down LED
+const int LED_PIN   = 12;    // GP12: accepted key-down output (HIGH = down); -1 disables it
 const uint16_t TONE_HZ = 600;                 // sidetone frequency
 const unsigned long DEBOUNCE_US = 3000;       // lockout after an accepted edge (see loop1())
 const uint8_t* const KEYBOARD_LAYOUT = KeyboardLayout_sv_SE; // match the host; use KeyboardLayout_en_US for US
@@ -57,8 +57,8 @@ const char* const FIRMWARE_VERSION = "0.1.0";
 
 Adafruit_NeoPixel pixel(1, PIXEL_PIN, NEO_GRB + NEO_KHZ800);   // one pixel (if red and green look swapped: NEO_RGB)
 
-// Key-down LED. The RP2040-Zero has no plain LED (its onboard LED is the WS2812 used as the
-// quality indicator), so this does nothing unless LED_PIN names a pin with an external LED.
+// Scope marker for accepted/generated marks, independent of command acknowledgement tones.
+// An external LED with a series resistor can use the same output.
 void led(bool on) {
   if (LED_PIN >= 0) {
     digitalWrite(LED_PIN, on ? HIGH : LOW);
@@ -967,10 +967,10 @@ void setup1() {
   pinMode(KEY, INPUT_PULLUP);
   pinMode(KEY_RING, INPUT_PULLUP);
   pinMode(BUZZER, OUTPUT);
+  led(false);
   if (LED_PIN >= 0) {
     pinMode(LED_PIN, OUTPUT);
   }
-  led(false);
   pixel.begin();
   pixel.setBrightness(40);
   pixelOff();
@@ -980,6 +980,7 @@ void setup1() {
 }
 
 void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
+  led(true);
   commandAckPhase = 0; // Physical keying takes priority over confirmation.
   tone(BUZZER, TONE_HZ);
   uint8_t modifier = 0;
@@ -1016,6 +1017,7 @@ void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
 }
 
 void handleKeyRelease(unsigned long nowUs, unsigned long markUs) {
+  led(false);
   noTone(BUZZER);
   ctrlModifiers.store(0, std::memory_order_release);
   anchorDown = false;
@@ -1099,7 +1101,6 @@ void servicePaddles(unsigned long nowUs) {
   if (lastKeyLevel == LOW) {
     if (elapsedUs >= (unsigned long)((paddleDah ? 3 : 1) * ditUs)) {
       handleKeyRelease(nowUs, elapsedUs);
-      led(false);
       lastKeyLevel = HIGH;
       lastEdgeUs = nowUs;
       paddleQueuedForGap = requested != 0;
@@ -1119,7 +1120,6 @@ void servicePaddles(unsigned long nowUs) {
     automaticPaddleGap = paddleQueuedForGap && elapsedUs < 2 * ditUs;
     paddleQueuedForGap = false;
     handleKeyPress(nowUs, elapsedUs);
-    led(true);
     lastKeyLevel = LOW;
     lastEdgeUs = nowUs;
     return;
@@ -1168,7 +1168,6 @@ void loop1() {
     } else {
       handleKeyRelease(nowUs, elapsedUs);
     }
-    led(keyLevel == LOW);
     lastKeyLevel = keyLevel;
     lastEdgeUs = nowUs;
     return;
