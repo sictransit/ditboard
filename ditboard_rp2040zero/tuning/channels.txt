@@ -1,0 +1,7 @@
+Channel 1 (yellow) - PIN12 
+Channel 2 (cyan) - CW key at jack 
+Channel 3 (magenta) - PIN 14
+
+V.png: A keyed "V", dit-dit-dit-dah
+KeyDown.png: A zoomed in key-down
+Latency.png: Latency measured with the scope's cursor.
