@@ -103,6 +103,9 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
 
 ### The display (128×64 OLED, SH1106)
 
+At boot and when `<SK>` takes the keyboard offline, the OLED shows DitBoard, the firmware version,
+attribution, and the `VVV`/`<SK>` controls. The next decoded output switches to the normal layout below.
+
 The status row begins with `OFF` while offline and `CW` while online. WPM and Q remain local feedback in both modes.
 
 ```
@@ -555,6 +558,14 @@ spacing scores, command expiry at word gaps, in-progress selectors, rearming and
 boot-offline behavior, VVV reset rules, SK precedence, exact blue blink intervals,
 pending-key release and session invalidation during queue overflow or rapid reactivation.
 Mocks do not validate physical timing, SDK queue contention or host USB enumeration.
+
+### OLED screenshots
+
+Add `#define SCREENSHOT_DUMP` at the top of the sketch (it is off by default). Sending `S` over Serial
+then prints the frame buffer as hex, and `python tools/oled_dump.py COM5 screen.png 4` (needs `pyserial`)
+saves it as a pixel-exact PNG scaled 4×. A dump saved to a file can be converted with `-` as the port
+and the file on stdin. The dump pauses core 0's normal output processing while it is sent, so capture
+when not keying. Rebuild without the define for normal use.
 
 ---
 
