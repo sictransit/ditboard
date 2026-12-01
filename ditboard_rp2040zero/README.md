@@ -63,6 +63,8 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
 - **Sidetone:** 600 Hz on a magnetic buzzer while the key is down. GP12 exposes accepted key-down
   status for an oscilloscope or an external LED with a series resistor (`LED_PIN`; no plain onboard LED).
 - **Decoder:** dots and dashes → characters, printed on Serial (115200 baud) and on the OLED; typed over USB only online.
+  Decoded letters remain uppercase locally, but USB sends the corresponding unshifted letter key. Host Caps Lock
+  and modifiers determine the resulting case; using Shift on a separate keyboard depends on the host.
 - **Offline/online:** startup is offline. Three consecutive decoded `V` characters (`...-` each) in one word
   activate USB output. Another character or a word gap (over five estimated dits) resets a partial activation.
   `<SK>` (`...-.-`) takes it offline, even during command mode. The activation/deactivation signals remain

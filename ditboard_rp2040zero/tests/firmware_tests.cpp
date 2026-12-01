@@ -361,7 +361,7 @@ void testCoreIsolationAndSnapshots() {
   int presses = 0;
   for (int key : reports) {
     if (key) {
-      assert(key == 'A');
+      assert(key == 'a');
       presses++;
     }
   }
@@ -385,6 +385,23 @@ void testCoreIsolationAndSnapshots() {
 }
 
 void testUsbRouting() {
+  for (const auto& entry : MORSE) {
+    if (entry.text[0] >= 'A' && entry.text[0] <= 'Z' && entry.text[1] == '\0') {
+      resetOnlineFixture();
+      decode(entry.pattern);
+      drainOutput();
+      assert(serialText == entry.text);
+      assert((reports == std::vector<int>{entry.text[0] - 'A' + 'a', 0}));
+    }
+  }
+
+  resetOnlineFixture();
+  decode(".----");
+  decode("..--..");
+  drainOutput();
+  assert(serialText == "1?");
+  assert((reports == std::vector<int>{'1', 0, '?', 0}));
+
   const char* patterns[] = {"..-", "-..", ".-..", ".-.", "....", ".", "-..-", "-", "-."};
   const int keys[] = {KEY_UP_ARROW, KEY_DOWN_ARROW, KEY_LEFT_ARROW, KEY_RIGHT_ARROW,
                      KEY_HOME, KEY_END, KEY_DELETE, KEY_TAB, KEY_RETURN};
@@ -412,7 +429,7 @@ void testUsbRouting() {
   decode("........");
   decode(".-.-.");
   drainOutput();
-  assert((reports == std::vector<int>{'A',0,' ',0,KEY_RETURN,0,KEY_BACKSPACE,0,
+  assert((reports == std::vector<int>{'a',0,' ',0,KEY_RETURN,0,KEY_BACKSPACE,0,
                                      '<',0,'A',0,'R',0,'>',0}));
 
   resetOnlineFixture();
@@ -439,7 +456,7 @@ void testUsbRouting() {
   testTime += (unsigned long)(6 * ditUs);
   loop1();
   drainOutput();
-  assert((reports == std::vector<int>{'A', 0, ' ', 0}));
+  assert((reports == std::vector<int>{'a', 0, ' ', 0}));
 
   resetOnlineFixture();
   decode(".-");
@@ -455,7 +472,7 @@ void testUsbRouting() {
   assert(!usbKeyDown && usbKeyCount == 0);
   mounted = hidReady = true;
   loop();
-  assert((reports == std::vector<int>{'A',0}));
+  assert((reports == std::vector<int>{'a',0}));
 }
 
 void testHelpCommand() {
@@ -574,7 +591,7 @@ void testHelpCommand() {
   decode(".-");
   drainOutput();
   assert(helpPosition == helpText.size());
-  assert(reports[reports.size() - 2] == 'A');
+  assert(reports[reports.size() - 2] == 'a');
 }
 
 void testCommandFeedback() {
@@ -659,7 +676,7 @@ void testCommandTimeout() {
     assert(!awaitingCommandSelector && !pendingWordSpace);
     decode(".");
     drainOutput();
-    assert(serialText == "E" && (reports == std::vector<int>{'E', 0}));
+    assert(serialText == "E" && (reports == std::vector<int>{'e', 0}));
   }
 
   resetOnlineFixture();
@@ -674,7 +691,7 @@ void testCommandTimeout() {
   testTime += (unsigned long)(3 * ditUs);
   loop1();
   drainOutput();
-  assert(serialText == "E" && (reports == std::vector<int>{'E', 0}));
+  assert(serialText == "E" && (reports == std::vector<int>{'e', 0}));
 
   resetOnlineFixture();
   decode("-.-.-");
@@ -717,7 +734,7 @@ void testCommandTimeout() {
   decode(".");
   drainOutput();
   assert(serialText.find("<END>") == std::string::npos);
-  assert((reports == std::vector<int>{'E', 0}));
+  assert((reports == std::vector<int>{'e', 0}));
 }
 
 void testOfflineControls() {
@@ -730,11 +747,11 @@ void testOfflineControls() {
   assert(reports.empty());
   keyCharacter(".-", 80000);
   drainOutput();
-  assert((reports == std::vector<int>{'A',0}));
+  assert((reports == std::vector<int>{'a',0}));
   keyCharacter("...-.-", 80000);
   drainOutput();
   assert(!(keyboardEpoch & 1) && pixelRgb == 255);
-  assert((reports == std::vector<int>{'A',0}));
+  assert((reports == std::vector<int>{'a',0}));
 
   resetFixture();
   decode(".-");
@@ -773,14 +790,14 @@ void testOfflineControls() {
   decode("...-");
   decode("...-");
   drainOutput();
-  assert((reports == std::vector<int>{'V',0,'V',0,'V',0}));
+  assert((reports == std::vector<int>{'v',0,'v',0,'v',0}));
 
   decode("-.-.-");
   decode("...-.-"); // SK takes precedence even when command mode is pending
   decode(".-");
   drainOutput();
   assert(!(keyboardEpoch & 1) && !awaitingCommandSelector);
-  assert((reports == std::vector<int>{'V',0,'V',0,'V',0}));
+  assert((reports == std::vector<int>{'v',0,'v',0,'v',0}));
   assert(serialText.find("<SK>A") != std::string::npos);
 
   resetFixture();
@@ -882,7 +899,7 @@ void testOfflineBacklog() {
   assert(reports.empty() && usbKeyCount == 0);
   decode("-...");
   drainOutput();
-  assert((reports == std::vector<int>{'B',0}));
+  assert((reports == std::vector<int>{'b',0}));
 }
 
 void testPaddleSpeedCommands() {
@@ -941,7 +958,7 @@ void testCtrlMode() {
   assert(!ctrlMode.load());
   decode(".-");
   drainOutput();
-  assert((reports == std::vector<int>{KEY_UP_ARROW, -KEY_UP_ARROW, 'A', 0}));
+  assert((reports == std::vector<int>{KEY_UP_ARROW, -KEY_UP_ARROW, 'a', 0}));
 
   resetOnlineFixture();
   lastKeyLevel = LOW;
@@ -1217,7 +1234,7 @@ void testPaddles() {
   testCore = 1;
   paddleCharacter(".-");
   drainOutput();
-  assert((reports == std::vector<int>{'A', 0}));
+  assert((reports == std::vector<int>{'a', 0}));
   testCore = 1;
   setKeyboardOnline(false);
   assert(paddleMode && inputModeLocked);

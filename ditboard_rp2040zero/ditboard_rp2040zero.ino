@@ -597,9 +597,12 @@ void typeText(const char* s, bool usb) {
   if (!usb) {
     return;
   }
+  bool letter = s[0] >= 'A' && s[0] <= 'Z' && s[1] == '\0';
   for (; *s; s++) {
     uint8_t key = (uint8_t)*s;
-    if (key == '\n') {
+    if (letter) {
+      key = key - 'A' + 'a';
+    } else if (key == '\n') {
       key = KEY_RETURN;
     } else if (key == '\b') {
       key = KEY_BACKSPACE;
