@@ -15,6 +15,8 @@
  * precede custom types, so free-function signatures use primitive types where needed.
  */
 
+ //#define SCREENSHOT_DUMP
+
 #include <Arduino.h>
 #include <Wire.h>
 #include <U8g2lib.h>
@@ -466,7 +468,7 @@ void renderTrace(unsigned long tEnd);
 void drawIdle() {
   char ver[COLS + 1];
   snprintf(ver, sizeof ver, "v%s", FIRMWARE_VERSION);
-  const char* rows[5] = {"DITBOARD", ver, "(c)) SM5SYO / Mike", "VVV  = keyboard ON",
+  const char* rows[5] = {"DITBOARD", ver, "(c) SM5SYO / Mike", "VVV  = keyboard ON",
                          "<SK> = keyboard OFF"};
   u8g2.clearBuffer();
   for (int i = 0; i < 5; i++) {
