@@ -54,7 +54,6 @@ const uint16_t TONE_HZ = 600;                 // sidetone frequency
 const unsigned long DEBOUNCE_US = 3000;       // lockout after an accepted edge (see loop1())
 const uint8_t* const KEYBOARD_LAYOUT = KeyboardLayout_sv_SE; // match the host; use KeyboardLayout_en_US for US
 const char* const FIRMWARE_VERSION = "0.1.0";
-const char* const CALLSIGN = "SM5SYO";
 
 Adafruit_NeoPixel pixel(1, PIXEL_PIN, NEO_GRB + NEO_KHZ800);   // one pixel (if red and green look swapped: NEO_RGB)
 
@@ -466,10 +465,8 @@ void renderTrace(unsigned long tEnd);
 
 void drawIdle() {
   char ver[COLS + 1];
-  char attribution[COLS + 1];
   snprintf(ver, sizeof ver, "v%s", FIRMWARE_VERSION);
-  snprintf(attribution, sizeof attribution, "\xA9 %s / Mike", CALLSIGN);
-  const char* rows[5] = {"DITBOARD", ver, attribution, "VVV  = keyboard ON",
+  const char* rows[5] = {"DITBOARD", ver, "\xA9 SM5SYO / Mike", "VVV  = keyboard ON",
                          "<SK> = keyboard OFF"};
   for (int i = 0; i < 5; i++) {
     u8g2.drawStr(0, i * ROW_H, rows[i]);
