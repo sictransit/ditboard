@@ -554,6 +554,13 @@ boot-offline behavior, VVV reset rules, SK precedence, exact blue blink interval
 pending-key release and session invalidation during queue overflow or rapid reactivation.
 Mocks do not validate physical timing, SDK queue contention or host USB enumeration.
 
+### OLED screenshots
+
+Add `#define SCREENSHOT_DUMP` at the top of the sketch (it is off by default). Sending `S` over Serial
+then prints the frame buffer as hex, and `python tools/oled_dump.py COM5 screen.png 4` (needs `pyserial`)
+saves it as a pixel-exact PNG scaled 4×. A dump saved to a file can be converted with `-` as the port
+and the file on stdin.
+
 ---
 
 ## 12. Next steps

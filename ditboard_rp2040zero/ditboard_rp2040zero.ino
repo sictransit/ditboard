@@ -54,6 +54,7 @@ const uint16_t TONE_HZ = 600;                 // sidetone frequency
 const unsigned long DEBOUNCE_US = 3000;       // lockout after an accepted edge (see loop1())
 const uint8_t* const KEYBOARD_LAYOUT = KeyboardLayout_sv_SE; // match the host; use KeyboardLayout_en_US for US
 const char* const FIRMWARE_VERSION = "0.1.0";
+const char* const CALLSIGN = "SM5SYO";
 
 Adafruit_NeoPixel pixel(1, PIXEL_PIN, NEO_GRB + NEO_KHZ800);   // one pixel (if red and green look swapped: NEO_RGB)
 
@@ -459,10 +460,41 @@ void newLine(bool &scrolled) {
   col = 0;
 }
 
+// Idle screen: shown from boot until the first output; it uses the whole display
+// (five rows), so the trace area stays empty until leaveIdle().
+bool idleScreen = false;
+void renderTrace(unsigned long tEnd);
+
+void drawIdle() {
+  char ver[COLS + 1];
+  snprintf(ver, sizeof ver, "v%s", FIRMWARE_VERSION);
+  const char* rows[5] = {"DITBOARD", ver, "\xA9 SM5SYO / Mike", "VVV  = keyboard ON",
+                         "<SK> = keyboard OFF"};
+  for (int i = 0; i < 5; i++) {
+    u8g2.drawStr(0, i * ROW_H, rows[i]);
+  }
+  markPages(0, 63);
+  idleScreen = true;
+}
+
+void leaveIdle() {
+  if (!idleScreen) {
+    return;
+  }
+  idleScreen = false;
+  u8g2.setDrawColor(0); u8g2.drawBox(0, 0, 128, 64); u8g2.setDrawColor(1);
+  for (int i = 0; i < ROWS; i++) {
+    drawRow(i);
+  }
+  renderTrace(micros());
+  markPages(0, 63);
+}
+
 // Append text to the on-screen lines. '\n' starts a new row, '\b' deletes the previous
 // character on the CURRENT row only (it does not jump back a row). Only the rows that
 // changed are redrawn (all of them if the text scrolled).
 void showText(const char* s) {
+  leaveIdle();
   bool scrolled = false;
   int from = curLine;
   for (; *s; s++) {
@@ -573,6 +605,7 @@ void syncKeyboardState() {
   helpPosition = helpText.size();
   usbEpoch = epoch;
   Serial.println((epoch & 1) ? "\nKeyboard ONLINE" : "\nKeyboard OFFLINE");
+  leaveIdle();
   drawStatus();
 }
 
@@ -897,8 +930,7 @@ void setup() {
   u8g2.setFontPosTop();                   // y coordinate of drawStr() = top of the glyphs
   u8g2.clearBuffer();
   u8g2.sendBuffer();
-  drawStatus();
-  renderTrace(micros());                  // empty trace: just the baselines
+  drawIdle();
   while (dirty) {
     serviceDisplay();
   }
@@ -937,10 +969,32 @@ void processOutputText(const char* text, bool command, bool usb, unsigned int ev
       typeText(text, usbEligible);
     }
   }
+  leaveIdle();
   drawStatus();
 }
 
+// Debug: with SCREENSHOT_DUMP defined, sending 'S' over Serial prints the frame buffer as
+// hex ("SCREEN" + 8 lines of 128 bytes, one per page); tools/oled_dump.py turns it into a PNG.
+#ifdef SCREENSHOT_DUMP
+void serviceScreenshot() {
+  if (Serial.available() && Serial.read() == 'S') {
+    const uint8_t* buf = u8g2.getBufferPtr();
+    Serial.println("SCREEN");
+    for (int p = 0; p < 8; p++) {
+      for (int x = 0; x < 128; x++) {
+        Serial.printf("%02x", buf[p * 128 + x]);
+      }
+      Serial.println();
+    }
+    Serial.println("END");
+  }
+}
+#endif
+
 void loop() {
+#ifdef SCREENSHOT_DUMP
+  serviceScreenshot();
+#endif
   syncKeyboardState();
   reportDroppedOutput();
   OutputEvent event;
