@@ -466,7 +466,7 @@ void renderTrace(unsigned long tEnd);
 void drawIdle() {
   char ver[COLS + 1];
   snprintf(ver, sizeof ver, "v%s", FIRMWARE_VERSION);
-  const char* rows[5] = {"DITBOARD", ver, "\xA9 SM5SYO / Mike", "VVV  = keyboard ON",
+  const char* rows[5] = {"DITBOARD", ver, "(c)) SM5SYO / Mike", "VVV  = keyboard ON",
                          "<SK> = keyboard OFF"};
   for (int i = 0; i < 5; i++) {
     u8g2.drawStr(0, i * ROW_H, rows[i]);
