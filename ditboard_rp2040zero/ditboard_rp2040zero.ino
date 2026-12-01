@@ -460,15 +460,16 @@ void newLine(bool &scrolled) {
   col = 0;
 }
 
-// Idle screen: shown from boot until the first output; it uses the whole display
-// (five rows), so the trace area stays empty until leaveIdle().
+// Idle screen is shown until the first output, using the whole display.
 bool idleScreen = false;
 void renderTrace(unsigned long tEnd);
 
 void drawIdle() {
   char ver[COLS + 1];
+  char attribution[COLS + 1];
   snprintf(ver, sizeof ver, "v%s", FIRMWARE_VERSION);
-  const char* rows[5] = {"DITBOARD", ver, "\xA9 SM5SYO / Mike", "VVV  = keyboard ON",
+  snprintf(attribution, sizeof attribution, "\xA9 %s / Mike", CALLSIGN);
+  const char* rows[5] = {"DITBOARD", ver, attribution, "VVV  = keyboard ON",
                          "<SK> = keyboard OFF"};
   for (int i = 0; i < 5; i++) {
     u8g2.drawStr(0, i * ROW_H, rows[i]);
@@ -486,6 +487,7 @@ void leaveIdle() {
   for (int i = 0; i < ROWS; i++) {
     drawRow(i);
   }
+  drawStatus();
   renderTrace(micros());
   markPages(0, 63);
 }
@@ -982,7 +984,7 @@ void processOutputText(const char* text, bool command, bool usb, unsigned int ev
 void serviceScreenshot() {
   if (Serial.available() && Serial.read() == 'S') {
     const uint8_t* buf = u8g2.getBufferPtr();
-    Serial.println("SCREEN");
+    Serial.println("\nSCREEN");
     for (int p = 0; p < 8; p++) {
       for (int x = 0; x < 128; x++) {
         Serial.printf("%02x", buf[p * 128 + x]);

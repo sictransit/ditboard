@@ -12,15 +12,17 @@ import zlib
 def read_dump(lines):
     rows = []
     started = False
+    complete = False
     for line in lines:
         line = line.strip()
         if line == "SCREEN":
             started, rows = True, []
         elif line == "END" and started:
+            complete = True
             break
         elif started:
             rows.append(bytes.fromhex(line))
-    if len(rows) != 8 or any(len(r) != 128 for r in rows):
+    if not complete or len(rows) != 8 or any(len(r) != 128 for r in rows):
         sys.exit("no complete screen dump found")
     return rows
 
@@ -41,6 +43,8 @@ def main():
         sys.exit(__doc__)
     port, out = sys.argv[1], sys.argv[2]
     scale = int(sys.argv[3]) if len(sys.argv) > 3 else 4
+    if scale < 1:
+        sys.exit("scale must be a positive integer")
     if port == "-":
         rows = read_dump(sys.stdin)
     else:
@@ -56,7 +60,9 @@ def main():
                 for dy in range(scale):
                     base = (y * scale + dy) * w + x * scale
                     pixels[base:base + scale] = [255] * scale
-    open(out, "wb").write(png(w, h, pixels))
+    with open(out, "wb") as image:
+        image.write(png(w, h, pixels))
 
 
-main()
+if __name__ == "__main__":
+    main()
