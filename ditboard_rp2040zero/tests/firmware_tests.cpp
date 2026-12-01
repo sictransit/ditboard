@@ -17,6 +17,7 @@ unsigned long testTime = 100000;
 bool testKey = true, testRing = false, mounted = true, hidReady = true, sounding = false;
 int displayTransfers = 0;
 int displayHorizontalLines = 0;
+int displayClears = 0;
 std::vector<std::pair<int, std::string>> displayText;
 int pixelRgb = 0;
 std::string serialText;
@@ -100,7 +101,7 @@ struct U8G2_SH1106_128X64_NONAME_F_HW_I2C {
   void setBusClock(int) { assert(testCore == 0); }
   void setFont(int) { assert(testCore == 0); }
   void setFontPosTop() { assert(testCore == 0); }
-  void clearBuffer() { assert(testCore == 0); }
+  void clearBuffer() { assert(testCore == 0); memset(buffer, 0, sizeof buffer); displayClears++; }
   void sendBuffer() { assert(testCore == 0); displayTransfers++; }
   void setDrawColor(int) { assert(testCore == 0); }
   void drawBox(int, int, int, int) { assert(testCore == 0); }
@@ -897,12 +898,14 @@ void testOfflineBacklog() {
   testCore = 0;
   hidReady = false;
   loop();
+  assert(idleScreen);
   assert(usbKeyCount == 0 && usbKeyDown);
   assert((reports == std::vector<int>{'X'}));
   hidReady = true;
   loop();
   assert((reports == std::vector<int>{'X',0}));
   drainOutput();
+  assert(idleScreen);
   assert((reports == std::vector<int>{'X',0}));
 
   resetOnlineFixture();
@@ -922,6 +925,33 @@ void testOfflineBacklog() {
   decode("-...");
   drainOutput();
   assert((reports == std::vector<int>{'b',0}));
+}
+
+void testOfflineIdleScreen() {
+  resetOnlineFixture();
+  decode(".-");
+  decode("...-.-");
+  testCore = 0;
+  displayText.clear();
+  int clears = displayClears;
+  memset(u8g2.buffer, 0xff, sizeof u8g2.buffer);
+  loop();
+  assert(idleScreen && displayClears > clears);
+  assert(u8g2.buffer[0] == 0 && u8g2.buffer[1023] == 0 && dirty == 0xfe);
+  assert(serialText.find("A") != std::string::npos);
+  loop();
+  assert(idleScreen && serialText.find("<SK>") != std::string::npos);
+  assert(displayText.size() >= 5);
+  assert(displayText[displayText.size() - 5].second == "DITBOARD");
+  assert(displayText.back().second == "<SK> = keyboard OFF");
+
+  decode("-...");
+  drainOutput();
+  assert(!idleScreen && serialText.find("<SK>B") != std::string::npos);
+
+  decode("...-.-");
+  drainOutput();
+  assert(idleScreen);
 }
 
 void testPaddleSpeedCommands() {
@@ -1368,7 +1398,7 @@ int main() {
   assert(!keyOutput);
   assert(idleScreen && displayHorizontalLines == 0);
   assert(displayText.size() == 5 && displayText[0].second == "DITBOARD");
-  assert(displayText[2].second == "\xA9 SM5SYO / Mike");
+  assert(displayText[2].second == "(c)) SM5SYO / Mike");
   displayText.clear();
   processOutputText("A", false, false, 0, 80000, Q_GOOD);
   assert(!idleScreen && displayHorizontalLines >= 2);
@@ -1406,6 +1436,7 @@ int main() {
   testOfflineControls();
   testOfflineBlink();
   testOfflineBacklog();
+  testOfflineIdleScreen();
   testCtrlMode();
   testPaddleSpeedCommands();  testPaddles();
   std::cout << "PASS: speed confidence/outliers/random tapping/3-48 WPM changes, "

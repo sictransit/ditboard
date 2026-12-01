@@ -459,7 +459,7 @@ void newLine(bool &scrolled) {
   col = 0;
 }
 
-// Idle screen is shown until the first output, using the whole display.
+// Idle screen is shown at boot and after going offline, until the next output.
 bool idleScreen = false;
 void renderTrace(unsigned long tEnd);
 
@@ -468,6 +468,7 @@ void drawIdle() {
   snprintf(ver, sizeof ver, "v%s", FIRMWARE_VERSION);
   const char* rows[5] = {"DITBOARD", ver, "(c)) SM5SYO / Mike", "VVV  = keyboard ON",
                          "<SK> = keyboard OFF"};
+  u8g2.clearBuffer();
   for (int i = 0; i < 5; i++) {
     u8g2.drawStr(0, i * ROW_H, rows[i]);
   }
@@ -604,8 +605,12 @@ void syncKeyboardState() {
   helpPosition = helpText.size();
   usbEpoch = epoch;
   Serial.println((epoch & 1) ? "\nKeyboard ONLINE" : "\nKeyboard OFFLINE");
-  leaveIdle();
-  drawStatus();
+  if (epoch & 1) {
+    leaveIdle();
+    drawStatus();
+  } else {
+    drawIdle();
+  }
 }
 
 void queueKey(uint8_t key) {
@@ -1009,6 +1014,10 @@ void loop() {
         displayEdges[i] = event.edges[i];
       }
       renderTrace(event.t);
+    }
+    // Older queued output and the shutdown event must not replace the idle screen.
+    if (!(usbEpoch & 1) && (event.keyboardEpoch != usbEpoch || !strcmp(event.text, "<SK>"))) {
+      drawIdle();
     }
   }
   serviceKeyboard();

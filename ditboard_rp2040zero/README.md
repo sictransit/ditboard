@@ -103,8 +103,8 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
 
 ### The display (128×64 OLED, SH1106)
 
-At boot the OLED shows DitBoard, the firmware version, attribution, and the `VVV`/`<SK>` controls.
-After the first decoded output it switches to the normal layout below.
+At boot and when `<SK>` takes the keyboard offline, the OLED shows DitBoard, the firmware version,
+attribution, and the `VVV`/`<SK>` controls. The next decoded output switches to the normal layout below.
 
 The status row begins with `OFF` while offline and `CW` while online. WPM and Q remain local feedback in both modes.
 
