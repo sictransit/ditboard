@@ -15,7 +15,7 @@
  * precede custom types, so free-function signatures use primitive types where needed.
  */
 
- //#define SCREENSHOT_DUMP
+#define SCREENSHOT_DUMP
 
 #include <Arduino.h>
 #include <Wire.h>
