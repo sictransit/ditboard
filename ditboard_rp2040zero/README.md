@@ -361,7 +361,9 @@ use WS2812 decoding or an optical sensor to measure actual LED behaviour.
 #### Confidence-based speed adaptation
 
 The last eight raw mark lengths are fitted independently of the decoder's current dit/dah classification.
-Each mark supplies a trial dit length, either directly (dit) or divided by three (dah). At least seven normalized
+Each mark supplies a trial dit length, either directly (dit) or divided by three (dah). Trials are first centred
+using normalized marks within 30%, so the trial can lie between the dit and dah clusters rather than at one
+cluster's edge. The final acceptance tolerance remains 15%. At least seven normalized
 marks must match a trial within 15%, with at least two matching dits and two matching dahs.
 The fit with most matches wins, breaking ties by lowest total relative error; its mean normalized
 inlier duration becomes the candidate. A candidate must remain within 10% across three

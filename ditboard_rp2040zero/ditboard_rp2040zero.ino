@@ -118,6 +118,21 @@ bool fitSpeedWindow(float& candidate) {
       if (trial < SPEED_MIN_DIT || trial > SPEED_MAX_DIT) {
         continue;
       }
+      // Centre the trial between the dit/dah clusters before checking inliers.
+      // A raw mark at one edge of the tolerance band need not fit the other edge.
+      float normalizedSum = 0;
+      int normalizedCount = 0;
+      for (int j = 0; j < SPEED_WINDOW; j++) {
+        float normalized = (float)speedMarks[j] / (speedMarks[j] > 2 * trial ? 3 : 1);
+        if (fabsf(normalized - trial) <= 2 * SPEED_TOLERANCE * trial) {
+          normalizedSum += normalized;
+          normalizedCount++;
+        }
+      }
+      trial = normalizedSum / normalizedCount;
+      if (trial < SPEED_MIN_DIT || trial > SPEED_MAX_DIT) {
+        continue;
+      }
       int count = 0, dits = 0, dahs = 0;
       float sum = 0, error = 0;
       for (int j = 0; j < SPEED_WINDOW; j++) {

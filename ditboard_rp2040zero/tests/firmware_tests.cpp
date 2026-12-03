@@ -326,6 +326,15 @@ void keyCharacter(const char* pattern, unsigned long unit) {
 }
 
 void testSpeed() {
+  for (unsigned long dot : {40000UL, 72000UL}) {
+    resetFixture();
+    for (int i = 0; i < 160; i++) {
+      adaptSpeed(i % 4 == 3 ? (dot == 72000 ? 258000 : 3 * dot) : dot);
+    }
+    float expected = dot == 72000 ? (3 * 72000 + 258000.0f / 3) / 4 : dot;
+    assert(fabsf(ditUs - expected) < 100);
+  }
+
   resetFixture();
   feedSpeed(120000, 23);
   assert(ditUs == 80000); // three confirmations must use fresh windows
