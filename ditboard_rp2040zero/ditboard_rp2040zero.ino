@@ -51,8 +51,8 @@ const int BUZZER    = 15;    // GP15: tone() output into the base of the buzzer 
 const int PIXEL_PIN = 16;    // GP16: the onboard WS2812 RGB LED = quality indicator
 const int OLED_SDA  = 4;     // GP4 = I2C0 SDA
 const int OLED_SCL  = 5;     // GP5 = I2C0 SCL
-const int LED_PIN   = 12;    // GP12: accepted key-down output (HIGH = down); -1 disables it
-const int REFERENCE_PIN = 11; // GP11: dit-train reference (HIGH = key should be down); -1 disables it
+const int KEY_DOWN_PIN = 12; // GP12: accepted key-down output (HIGH = down); -1 disables it
+const int DIT_TRAIN_PIN = 11; // GP11: dit-train reference (HIGH = key should be down); -1 disables it
 const uint16_t TONE_HZ = 600;                 // sidetone frequency
 const unsigned long DEBOUNCE_US = 3000;       // lockout after an accepted edge (see loop1())
 const uint8_t* const KEYBOARD_LAYOUT = KeyboardLayout_sv_SE; // match the host; use KeyboardLayout_en_US for US
@@ -62,9 +62,9 @@ Adafruit_NeoPixel pixel(1, PIXEL_PIN, NEO_GRB + NEO_KHZ800);   // one pixel (if 
 
 // Scope marker for accepted/generated marks, independent of command acknowledgement tones.
 // An external LED with a series resistor can use the same output.
-void led(bool on) {
-  if (LED_PIN >= 0) {
-    digitalWrite(LED_PIN, on ? HIGH : LOW);
+void setKeyDownOutput(bool down) {
+  if (KEY_DOWN_PIN >= 0) {
+    digitalWrite(KEY_DOWN_PIN, down ? HIGH : LOW);
   }
 }
 
@@ -275,13 +275,13 @@ float referenceOutputDitUs = 0;
 
 // Recalculate only at a transition or when the reference changes, not on every key poll.
 void updateReferenceOutput(unsigned long now) {
-  if (REFERENCE_PIN < 0) {
+  if (DIT_TRAIN_PIN < 0) {
     return;
   }
   if (!referenceActive) {
     referenceOutputActive = false;
     if (referenceOutputHigh) {
-      digitalWrite(REFERENCE_PIN, LOW);
+      digitalWrite(DIT_TRAIN_PIN, LOW);
       referenceOutputHigh = false;
     }
     return;
@@ -302,7 +302,7 @@ void updateReferenceOutput(unsigned long now) {
   bool high = gridTickLit(ticks);
   referenceOutputNextUs = referenceAnchorUs + (unsigned long)ceilf((ticks + 1) * ditUs);
   if (high != referenceOutputHigh) {
-    digitalWrite(REFERENCE_PIN, high ? HIGH : LOW);
+    digitalWrite(DIT_TRAIN_PIN, high ? HIGH : LOW);
     referenceOutputHigh = high;
   }
 }
@@ -1079,13 +1079,13 @@ void setup1() {
   pinMode(KEY, INPUT_PULLUP);
   pinMode(KEY_RING, INPUT_PULLUP);
   pinMode(BUZZER, OUTPUT);
-  led(false);
-  if (LED_PIN >= 0) {
-    pinMode(LED_PIN, OUTPUT);
+  setKeyDownOutput(false);
+  if (KEY_DOWN_PIN >= 0) {
+    pinMode(KEY_DOWN_PIN, OUTPUT);
   }
-  if (REFERENCE_PIN >= 0) {
-    digitalWrite(REFERENCE_PIN, LOW);
-    pinMode(REFERENCE_PIN, OUTPUT);
+  if (DIT_TRAIN_PIN >= 0) {
+    digitalWrite(DIT_TRAIN_PIN, LOW);
+    pinMode(DIT_TRAIN_PIN, OUTPUT);
   }
   pixel.begin();
   pixel.setBrightness(40);
@@ -1096,7 +1096,7 @@ void setup1() {
 }
 
 void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
-  led(true);
+  setKeyDownOutput(true);
   commandAckPhase = 0; // Physical keying takes priority over confirmation.
   tone(BUZZER, TONE_HZ);
   uint8_t modifier = 0;
@@ -1133,7 +1133,7 @@ void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
 }
 
 void handleKeyRelease(unsigned long nowUs, unsigned long markUs) {
-  led(false);
+  setKeyDownOutput(false);
   noTone(BUZZER);
   ctrlModifiers.store(0, std::memory_order_release);
   anchorDown = false;

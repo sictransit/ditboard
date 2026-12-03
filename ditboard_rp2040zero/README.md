@@ -51,7 +51,7 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
 ## 2. What it does
 
 - **Sidetone:** 600 Hz on a magnetic buzzer while the key is down. GP12 exposes accepted key-down
-  status for an oscilloscope or an external LED with a series resistor (`LED_PIN`; no plain onboard LED).
+  status for an oscilloscope; an external LED with a series resistor is optional.
 - **Reference output:** GP11 exposes the dit-train wave for an oscilloscope. HIGH is the reference
   key-down half; LOW is key-up or inactive. It works offline and online and stops after ten idle dits.
 - **Decoder:** dots and dashes → characters, printed on Serial (115200 baud) and on the OLED; typed over USB only online.
@@ -142,8 +142,8 @@ key should have been down*, and it leaves room for three text rows.
 | Buzzer drive | GP15 | `tone()` square wave into the transistor base |
 | OLED SDA / SCL | GP4 / GP5 | I²C0, the Arduino-Pico default pair |
 | Quality indicator | GP16 | the onboard WS2812; no wiring |
-| Accepted key-down output | GP12 | `LED_PIN`: HIGH = down, LOW = up; optional external LED with series resistor |
-| Dit-train reference output | GP11 | `REFERENCE_PIN`: HIGH = reference down, LOW = up or inactive; scope ground to GND |
+| Accepted key-down output | GP12 | `KEY_DOWN_PIN`: HIGH = down, LOW = up; optional external LED with series resistor |
+| Dit-train reference output | GP11 | `DIT_TRAIN_PIN`: HIGH = reference down, LOW = up or inactive; scope ground to GND |
 | 3.3 V | 3V3 pad | OLED supply |
 | 5 V | 5V pad | buzzer supply (USB 5 V) |
 
@@ -315,7 +315,7 @@ can be missed. Contact bounce lasting longer than the lockout can produce stray 
 GP12 provides a 3.3 V logic output: HIGH for an accepted
 straight-key mark or a generated paddle mark, LOW for key-up. It works online and offline and stays
 LOW during command acknowledgement tones. The output latch is set LOW before enabling the pin as
-an output at startup; before firmware initialization the pad is not driven. Set `LED_PIN` to `-1`
+an output at startup; before firmware initialization the pad is not driven. Set `KEY_DOWN_PIN` to `-1`
 to disable it, or choose another unused GPIO if GP12 is occupied in your build.
 
 The marker switches at the start of `handleKeyPress()` / `handleKeyRelease()`, before
@@ -477,8 +477,8 @@ live-reference speed update between edges.
 | `PX_PER_DIT` | 6 | trace time scale |
 | `ROWS`, `TRACE_Y`, `KEY_Y/H`, `REF_Y/H` | 3, 40, 41/14, 57/4 | display geometry (keep `TRACE_Y` a multiple of 8) |
 | `setBrightness` | 40 | RGB LED brightness (0-255) |
-| `LED_PIN` | 12 | accepted key-down scope/LED output; `-1` disables it |
-| `REFERENCE_PIN` | 11 | dit-train reference scope output; `-1` disables it |
+| `KEY_DOWN_PIN` | 12 | accepted key-down scope output; `-1` disables it |
+| `DIT_TRAIN_PIN` | 11 | dit-train reference scope output; `-1` disables it |
 | `DISPLAY_FONT`, `CHAR_W`, `ROW_H` | 6x10, 6, 10 | text geometry; change together |
 
 ---
