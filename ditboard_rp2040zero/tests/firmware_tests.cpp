@@ -18,6 +18,7 @@ bool testKey = true, testRing = false, mounted = true, hidReady = true, sounding
 int displayTransfers = 0;
 int displayHorizontalLines = 0;
 int displayClears = 0;
+std::vector<std::pair<int, int>> displayVerticalLines;
 std::vector<std::pair<int, std::string>> displayText;
 int pixelRgb = 0;
 std::string serialText;
@@ -27,6 +28,7 @@ std::vector<int> heldKeys;
 bool keyOutput = false;
 bool referenceOutput = false;
 int referenceWrites = 0;
+std::vector<std::pair<unsigned long, bool>> referenceTransitions;
 std::vector<char> timingOutput;
 
 #define HIGH true
@@ -61,6 +63,7 @@ void digitalWrite(int pin, int value) {
   if (pin == 11) {
     referenceOutput = value;
     referenceWrites++;
+    referenceTransitions.emplace_back(testTime, value);
     return;
   }
   assert(pin == 12);
@@ -117,7 +120,10 @@ struct U8G2_SH1106_128X64_NONAME_F_HW_I2C {
     displayText.emplace_back(y, text);
   }
   void drawHLine(int, int, int) { assert(testCore == 0); displayHorizontalLines++; }
-  void drawVLine(int, int, int) { assert(testCore == 0); }
+  void drawVLine(int x, int y, int) {
+    assert(testCore == 0);
+    displayVerticalLines.emplace_back(x, y);
+  }
   void updateDisplayArea(int, int, int, int) { assert(testCore == 0); displayTransfers++; }
   uint8_t* getBufferPtr() { assert(testCore == 0); return buffer; }
 };
@@ -209,6 +215,7 @@ void resetFixture() {
   serialText.clear();
   serialInput.clear();
   reports.clear();
+  displayVerticalLines.clear();
   heldKeys.clear();
   queue_init(&outputQueue, sizeof(OutputEvent), OUTPUT_N);
   outputDropped.store(0);
@@ -248,7 +255,9 @@ void resetFixture() {
   keyOutput = false;
   referenceOutput = false;
   referenceWrites = 0;
-  referenceOutputActive = referenceOutputHigh = false;
+  referenceTransitions.clear();
+  referenceWaveActive = referenceWaveHigh = referenceOutputHigh = false;
+  referenceCorrectionUs = 0;
   timingOutput.clear();
   consecutiveOfflineVs = 0;
   keyboardEpoch = 0;
@@ -405,7 +414,7 @@ void testCoreIsolationAndSnapshots() {
   }
 
   resetOnlineFixture();
-  edges[0] = {123456, 123450, 80000, true};
+  edges[0] = {123456, 203456, 80000, true, true, 0};
   edgeCount = 1;
   edgeHead = 1;
   postOutput("A", false, true, true);
@@ -1440,14 +1449,13 @@ void testReferenceOutput() {
   assert(!referenceOutput);
   ditUs = 40000;
   updatePixel(testTime + 80001, false);
-  assert(referenceOutput);
-  referenceActive = false;
-  updatePixel(testTime + 80001, false);
   assert(!referenceOutput);
-  referenceActive = true;
-  referenceAnchorUs = testTime + 90000;
-  anchorDown = false;
-  updatePixel(testTime + 80001, false);
+  updatePixel(testTime + 160002, false);
+  assert(referenceOutput);
+  updatePixel(testTime + 200002, false);
+  assert(!referenceOutput);
+  referenceActive = false;
+  updatePixel(testTime + 200002, false);
   assert(!referenceOutput);
 
   resetFixture();
@@ -1472,6 +1480,104 @@ void testReferenceOutput() {
   testTime = start + 240000;
   loop1();
   assert(!referenceOutput && !sounding);
+}
+
+void testReferencePhaseContinuity() {
+  for (bool online : {false, true}) {
+    for (unsigned long start : {1000000UL, ~0UL - 100000UL}) {
+      resetFixture();
+      keyboardEpoch = online ? 1 : 0;
+      keyboardState.store(keyboardEpoch);
+      auto poll = [&](unsigned long elapsed, bool key) {
+        testTime = start + elapsed;
+        testKey = key;
+        loop1();
+        assert(referenceOutput == referenceWaveHigh);
+        if (online) {
+          assert(pixelOn == referenceOutput);
+        }
+      };
+      poll(0, LOW);
+      poll(144000, HIGH);
+      poll(176000, HIGH);
+      poll(256000, HIGH);
+      assert(!referenceOutput);
+      poll(270000, LOW);
+      assert(!referenceOutput && referenceNextUs == start + 336000);
+      poll(276000, LOW);
+      assert(!referenceOutput);
+      poll(335999, LOW);
+      assert(!referenceOutput);
+      poll(336000, LOW);
+      assert(referenceOutput);
+      poll(435999, LOW);
+      assert(referenceOutput);
+      poll(436000, LOW);
+      assert(!referenceOutput);
+
+      // Reconstruct the same future wave from the immutable OLED snapshot.
+      const Edge& edge = edges[edgeIdx(edgeCount - 1)];
+      unsigned long next = edge.referenceNextUs;
+      bool high = edge.referenceHigh;
+      float correction = edge.referenceCorrectionUs;
+      advanceReference(start + 276000, next, high, correction, edge.ditUs);
+      assert(!high);
+      advanceReference(start + 336000, next, high, correction, edge.ditUs);
+      assert(high);
+      advanceReference(start + 436000, next, high, correction, edge.ditUs);
+      assert(!high);
+
+      displayEdgeCount = edgeCount;
+      for (int i = 0; i < edgeCount; i++) {
+        displayEdges[i] = edges[edgeIdx(i)];
+      }
+      displayDitUs = ditUs;
+      testCore = 0;
+      auto referenceAtRight = [&](unsigned long elapsed) {
+        displayVerticalLines.clear();
+        renderTrace(start + elapsed + (unsigned long)(ditUs / PX_PER_DIT));
+        return std::find(displayVerticalLines.begin(), displayVerticalLines.end(),
+                         std::make_pair(127, REF_Y)) != displayVerticalLines.end();
+      };
+      assert(!referenceAtRight(272000));
+      assert(referenceAtRight(350000));
+    }
+  }
+
+  resetOnlineFixture();
+  unsigned long start = 1000000;
+  for (unsigned long elapsed = 0; elapsed <= 750000; elapsed += 1000) {
+    testTime = start + elapsed;
+    testKey = !((elapsed < 144000) || (elapsed >= 270000 && elapsed < 326000) ||
+                (elapsed >= 388000 && elapsed < 444000));
+    loop1();
+    assert(pixelOn == referenceOutput);
+  }
+  assert(referenceTransitions.size() >= 8);
+  for (size_t i = 1; i < referenceTransitions.size(); i++) {
+    unsigned long width = referenceTransitions[i].first - referenceTransitions[i - 1].first;
+    assert(width >= 60000 && width <= 100000);
+  }
+
+  testTime = lastEdgeUs + (unsigned long)(PAUSE_DITS * ditUs) + 1;
+  loop1();
+  assert(!referenceActive && !referenceWaveHigh && referenceCorrectionUs == 0);
+  testTime += 80000;
+  testKey = LOW;
+  loop1();
+  assert(referenceWaveHigh && referenceNextUs == testTime + 80000);
+
+  for (float correction : {-240000.0f, 240000.0f}) {
+    unsigned long next = 80000;
+    bool high = true;
+    advanceReference(80000, next, high, correction, 80000);
+    assert(!high && next >= 140000 && next <= 180000);
+    unsigned long previous = next;
+    advanceReference(next, next, high, correction, 80000);
+    assert(high && next - previous >= 60000 && next - previous <= 100000);
+    advanceReference(2000000, next, high, correction, 80000);
+    assert(next > 2000000 && correction == 0);
+  }
 }
 
 int main() {
@@ -1515,6 +1621,7 @@ int main() {
 #endif
   testKeyDownOutput();
   testReferenceOutput();
+  testReferencePhaseContinuity();
   testSpeed();
   testCoreIsolationAndSnapshots();
   testUsbRouting();
@@ -1528,5 +1635,6 @@ int main() {
   testCtrlMode();
   testPaddleSpeedCommands();  testPaddles();
   std::cout << "PASS: speed confidence/outliers/random tapping/3-48 WPM changes, "
-               "core isolation, snapshots, USB routing, command timeout, offline controls/blink/backlog, paddles\n";
+               "core isolation, snapshots, reference phase continuity, USB routing, command timeout, "
+               "offline controls/blink/backlog, paddles\n";
 }

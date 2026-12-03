@@ -407,6 +407,12 @@ then compares the edge with that class's expected time; it does not search arbit
 At 25 % the reference tracks slow drift and speed changes, while rushing, dragging and uneven spacing
 remain visible as phase error. Larger errors have bounded corrections.
 
+The running wave keeps its next scheduled transition when an edge changes the phase target. Corrections
+are applied to subsequent half-periods, limited to ±25 % of a dit per half-period. This prevents a phase
+adjustment from undoing an already emitted transition and creating a short pulse. Speed changes likewise
+take effect after the scheduled transition. GP11, the online RGB LED and the OLED reference snapshots
+use this same continuous wave; quality scoring still compares edges against the classified timing target.
+
 In paddle mode, generated marks and automatic one-dit gaps are not scored as operator errors.
 The reference re-anchors on generated edges; manually timed character and word gaps are still scored,
 so Q can fall for uneven spacing even though generated mark lengths are ideal.
@@ -448,9 +454,9 @@ The display is driven in **full-buffer** mode, but sent in pieces:
 - The text area (pages 0..4) and the trace (pages 5..7) never share a page.
 
 Trace rendering (`renderTrace`) walks the 128 pixel columns left to right. Each column maps to a time (6 px per
-dit, window ending when the character was flushed). The reference strip is evaluated from the stored segment that
-applies at that time, with that segment's own dit and parity; the key lane from the stored real edge times. The
-picture uses the recorded edge times, reference anchors and dit estimates, including phase corrections.
+dit, window ending when the character was flushed). The reference strip advances the stored segment that
+applies at that time, using its scheduled transition, level, pending phase correction and dit estimate;
+the key lane uses the stored real edge times. Segments take effect at the accepted key edge, never retroactively.
 Mark-release records are captured before speed adaptation; the trace does not record every subsequent
 live-reference speed update between edges.
 
@@ -547,6 +553,8 @@ They also cover paddle startup detection, held and squeezed contacts, element me
 spacing scores, command expiry at word gaps, in-progress selectors, rearming and timer wrap,
 boot-offline behavior, VVV reset rules, SK precedence, exact blue blink intervals,
 pending-key release and session invalidation during queue overflow or rapid reactivation.
+Reference tests reproduce the scope's short-pulse sequence, check bounded phase slewing across timer wrap,
+and verify that GP11, the online RGB LED and OLED reference snapshots agree.
 Mocks do not validate physical timing, SDK queue contention or host USB enumeration.
 
 ### OLED screenshots
