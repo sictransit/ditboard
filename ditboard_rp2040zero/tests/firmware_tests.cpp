@@ -25,6 +25,8 @@ std::deque<char> serialInput;
 std::vector<int> reports;
 std::vector<int> heldKeys;
 bool keyOutput = false;
+bool referenceOutput = false;
+int referenceWrites = 0;
 std::vector<char> timingOutput;
 
 #define HIGH true
@@ -56,6 +58,11 @@ bool digitalRead(int pin) { assert(testCore == 1); return pin == 13 ? testRing :
 void pinMode(int, int) { assert(testCore == 1); }
 void digitalWrite(int pin, int value) {
   assert(testCore == 1);
+  if (pin == 11) {
+    referenceOutput = value;
+    referenceWrites++;
+    return;
+  }
   assert(pin == 12);
   keyOutput = value;
   timingOutput.push_back(value ? 'K' : 'k');
@@ -239,6 +246,9 @@ void resetFixture() {
   commandAckPhase = 0;
   sounding = false;
   keyOutput = false;
+  referenceOutput = false;
+  referenceWrites = 0;
+  referenceOutputActive = referenceOutputHigh = false;
   timingOutput.clear();
   consecutiveOfflineVs = 0;
   keyboardEpoch = 0;
@@ -1387,6 +1397,83 @@ void testKeyDownOutput() {
   assert(timingOutput.size() >= 2 && timingOutput[0] == 'K' && timingOutput[1] == 'T');
 }
 
+void testReferenceOutput() {
+  for (bool online : {false, true}) {
+    resetFixture();
+    if (online) {
+      keyboardEpoch = 1;
+      keyboardState.store(1);
+    }
+    testTime += 80000;
+    testKey = LOW;
+    loop1();
+    assert(referenceActive && referenceOutput && referenceWrites == 1);
+    unsigned long anchor = testTime;
+    testTime = anchor + 79999;
+    loop1();
+    assert(referenceOutput && referenceWrites == 1);
+    testTime++;
+    loop1();
+    assert(!referenceOutput && referenceWrites == 2);
+    testTime = anchor + 160000;
+    loop1();
+    assert(referenceOutput && referenceWrites == 3);
+
+    testKey = HIGH;
+    testTime += 1;
+    loop1();
+    testTime = lastEdgeUs + (unsigned long)(PAUSE_DITS * ditUs) + 1;
+    loop1();
+    assert(!referenceActive && !referenceOutput);
+  }
+
+  resetFixture();
+  referenceActive = true;
+  anchorDown = true;
+  referenceAnchorUs = testTime;
+  ditUs = 80000.5f;
+  updatePixel(testTime, false);
+  assert(referenceOutput);
+  updatePixel(testTime + 80000, false);
+  assert(referenceOutput);
+  updatePixel(testTime + 80001, false);
+  assert(!referenceOutput);
+  ditUs = 40000;
+  updatePixel(testTime + 80001, false);
+  assert(referenceOutput);
+  referenceActive = false;
+  updatePixel(testTime + 80001, false);
+  assert(!referenceOutput);
+  referenceActive = true;
+  referenceAnchorUs = testTime + 90000;
+  anchorDown = false;
+  updatePixel(testTime + 80001, false);
+  assert(!referenceOutput);
+
+  resetFixture();
+  referenceActive = true;
+  anchorDown = true;
+  referenceAnchorUs = ~0UL - 40000;
+  updatePixel(referenceAnchorUs, false);
+  assert(referenceOutput);
+  updatePixel(referenceAnchorUs + 80000, false);
+  assert(!referenceOutput);
+
+  startPaddles();
+  assert(referenceOutput && referenceActive);
+  unsigned long start = lastEdgeUs;
+  paddleInputs(HIGH, HIGH);
+  testTime = start + 80000;
+  loop1();
+  assert(!referenceOutput && sounding);
+  testTime = start + 160000;
+  loop1();
+  assert(referenceOutput && sounding);
+  testTime = start + 240000;
+  loop1();
+  assert(!referenceOutput && !sounding);
+}
+
 int main() {
   outputReady.store(false);
   std::thread timingSetup([] { testCore = 1; setup1(); });
@@ -1427,6 +1514,7 @@ int main() {
   assert(serialText.size() == 1 + 7 + 8 * 257 + 4);
 #endif
   testKeyDownOutput();
+  testReferenceOutput();
   testSpeed();
   testCoreIsolationAndSnapshots();
   testUsbRouting();

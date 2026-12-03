@@ -62,6 +62,8 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
 
 - **Sidetone:** 600 Hz on a magnetic buzzer while the key is down. GP12 exposes accepted key-down
   status for an oscilloscope or an external LED with a series resistor (`LED_PIN`; no plain onboard LED).
+- **Reference output:** GP11 exposes the dit-train wave for an oscilloscope. HIGH is the reference
+  key-down half; LOW is key-up or inactive. It works offline and online and stops after ten idle dits.
 - **Decoder:** dots and dashes → characters, printed on Serial (115200 baud) and on the OLED; typed over USB only online.
   Decoded letters remain uppercase locally, but USB sends the corresponding unshifted letter key. Host Caps Lock
   and modifiers determine the resulting case; using Shift on a separate keyboard depends on the host.
@@ -151,6 +153,7 @@ key should have been down*, and it leaves room for three text rows.
 | OLED SDA / SCL | GP4 / GP5 | I²C0, the Arduino-Pico default pair |
 | Quality indicator | GP16 | the onboard WS2812; no wiring |
 | Accepted key-down output | GP12 | `LED_PIN`: HIGH = down, LOW = up; optional external LED with series resistor |
+| Dit-train reference output | GP11 | `REFERENCE_PIN`: HIGH = reference down, LOW = up or inactive; scope ground to GND |
 | 3.3 V | 3V3 pad | OLED supply |
 | 5 V | 5V pad | buzzer supply (USB 5 V) |
 
@@ -447,6 +450,11 @@ interrupts while feeding it; `show()` can also wait for the LED's latch interval
 the on/off state changes or the colour needs refreshing. These costs are library-dependent and unmeasured.
 The brightness is capped at 40 of 255. If red and green look swapped, change `NEO_GRB` to `NEO_RGB`.
 
+GP11 outputs the same reference independently of the RGB LED and online state. It goes HIGH on the
+reference's key-down half, LOW on the key-up half, and remains LOW before the first key-down and after
+the reference stops. Scope it against GP12 to compare the reference with accepted keying. Its transitions
+are polled on core 1, not hardware-timed; timing jitter and the overhead have not been measured on hardware.
+
 ### 9.6 The OLED
 
 The display is driven in **full-buffer** mode, but sent in pieces:
@@ -487,6 +495,7 @@ live-reference speed update between edges.
 | `ROWS`, `TRACE_Y`, `KEY_Y/H`, `REF_Y/H` | 3, 40, 41/14, 57/4 | display geometry (keep `TRACE_Y` a multiple of 8) |
 | `setBrightness` | 40 | RGB LED brightness (0-255) |
 | `LED_PIN` | 12 | accepted key-down scope/LED output; `-1` disables it |
+| `REFERENCE_PIN` | 11 | dit-train reference scope output; `-1` disables it |
 | `DISPLAY_FONT`, `CHAR_W`, `ROW_H` | 6x10, 6, 10 | text geometry; change together |
 
 The quality constants and `PHASE_GAIN` are first guesses.

@@ -52,6 +52,7 @@ const int PIXEL_PIN = 16;    // GP16: the onboard WS2812 RGB LED = quality indic
 const int OLED_SDA  = 4;     // GP4 = I2C0 SDA
 const int OLED_SCL  = 5;     // GP5 = I2C0 SCL
 const int LED_PIN   = 12;    // GP12: accepted key-down output (HIGH = down); -1 disables it
+const int REFERENCE_PIN = 11; // GP11: dit-train reference (HIGH = key should be down); -1 disables it
 const uint16_t TONE_HZ = 600;                 // sidetone frequency
 const unsigned long DEBOUNCE_US = 3000;       // lockout after an accepted edge (see loop1())
 const uint8_t* const KEYBOARD_LAYOUT = KeyboardLayout_sv_SE; // match the host; use KeyboardLayout_en_US for US
@@ -255,17 +256,61 @@ void pixelShow(bool blue) {
 // The reference wave at time 'now': lit while "negative" (key should be down), dark
 // while "positive". k counts whole ticks since the anchor; the anchor's own parity
 // (anchorDown) says whether tick 0 is a down or an up half-period.
+bool gridTickLit(long k) {
+  return (((k + (anchorDown ? 0 : 1)) & 1) == 0);
+}
+
 bool gridLit(unsigned long now) {
   long k = (long)floorf((float)(long)(now - referenceAnchorUs) / ditUs);   // ticks since the anchor
   if (k < 0) {
     k = 0;
   }
-  return (((k + (anchorDown ? 0 : 1)) & 1) == 0);
+  return gridTickLit(k);
+}
+
+bool referenceOutputActive = false, referenceOutputHigh = false;
+bool referenceOutputAnchorDown = false;
+unsigned long referenceOutputAnchorUs = 0, referenceOutputNextUs = 0;
+float referenceOutputDitUs = 0;
+
+// Recalculate only at a transition or when the reference changes, not on every key poll.
+void updateReferenceOutput(unsigned long now) {
+  if (REFERENCE_PIN < 0) {
+    return;
+  }
+  if (!referenceActive) {
+    referenceOutputActive = false;
+    if (referenceOutputHigh) {
+      digitalWrite(REFERENCE_PIN, LOW);
+      referenceOutputHigh = false;
+    }
+    return;
+  }
+  if (referenceOutputActive && referenceOutputAnchorUs == referenceAnchorUs &&
+      referenceOutputAnchorDown == anchorDown && referenceOutputDitUs == ditUs &&
+      (long)(now - referenceOutputNextUs) < 0) {
+    return;
+  }
+  referenceOutputActive = true;
+  referenceOutputAnchorUs = referenceAnchorUs;
+  referenceOutputAnchorDown = anchorDown;
+  referenceOutputDitUs = ditUs;
+  long ticks = (long)floorf((float)(long)(now - referenceAnchorUs) / ditUs);
+  if (ticks < 0) {
+    ticks = 0;
+  }
+  bool high = gridTickLit(ticks);
+  referenceOutputNextUs = referenceAnchorUs + (unsigned long)ceilf((ticks + 1) * ditUs);
+  if (high != referenceOutputHigh) {
+    digitalWrite(REFERENCE_PIN, high ? HIGH : LOW);
+    referenceOutputHigh = high;
+  }
 }
 
 // Avoid redundant show() calls: the library can wait for the latch interval and
 // masks core 1 interrupts while feeding PIO. Actual timing depends on the library.
 void updatePixel(unsigned long now, bool force) {
+  updateReferenceOutput(now);
   bool blue = awaitingCommandSelector || !(keyboardEpoch & 1);
   bool on;
   if (keyboardEpoch & 1) {
@@ -1037,6 +1082,10 @@ void setup1() {
   led(false);
   if (LED_PIN >= 0) {
     pinMode(LED_PIN, OUTPUT);
+  }
+  if (REFERENCE_PIN >= 0) {
+    digitalWrite(REFERENCE_PIN, LOW);
+    pinMode(REFERENCE_PIN, OUTPUT);
   }
   pixel.begin();
   pixel.setBrightness(40);
