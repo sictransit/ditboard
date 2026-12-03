@@ -18,17 +18,7 @@ firmware are in this folder:
 - `ditboard_rp2040zero_schematic.png`: the circuit diagram
 
 The PNG schematic is the authoritative **as-built hardware reference**. Component references and
-as-built values below follow that drawing. The installed OLED is confirmed as a 128×64 SH1106,
-and the fitted 68 Ω buzzer resistor (R3) is rated ½ W.
-
-> **Status.** The hardware has been built and works (with R3 = 68 Ω). The decoding logic, the display
-> paging and the compact trace layout were syntax-checked against stub headers (including the Arduino IDE's
-> prototype hoisting) and exercised in a PC simulation (a perfectly keyed and a sloppily keyed "A"). The
-> compact 24-pixel trace layout, the timing constants (`PHASE_GAIN`, `Q_GOOD`, `Q_BAD`) and the real-world
-> timing have **not** been measured or tuned on the real hardware by the author of this document.
-> The dual-core firmware builds for the RP2040 Zero. Host regressions cover speed confidence,
-> random tapping, sustained speed changes, core ownership, queued snapshots, USB routing and offline controls;
-> physical timing and USB delivery still require testing on the board.
+as-built values below follow that drawing. 
 
 ---
 
@@ -113,7 +103,7 @@ The status row begins with `OFF` while offline and `CW` while online. WPM and Q 
 ```
 +--------------------------+
 | CW 15 WPM  Q  87%        |  status row     (y 0..9)
-| CQ CQ DE SM5ABC          |  text row 1     (21 columns, y 10..19)
+| CQ CQ CQ DE SM5SYO       |  text row 1     (21 columns, y 10..19)
 | PSE K                    |  text row 2     (y 20..29)
 |                          |  text row 3     (y 30..39)
 |  ######....##########..  |  key lane       (y 41..54): where the key really was down
