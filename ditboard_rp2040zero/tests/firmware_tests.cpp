@@ -1485,7 +1485,7 @@ int main() {
   assert(!keyOutput);
   assert(idleScreen && displayHorizontalLines == 0);
   assert(displayText.size() == 5 && displayText[0].second == "DITBOARD");
-  assert(displayText[2].second == "(c)) SM5SYO / Mike");
+  assert(displayText[2].second == "(c) SM5SYO / Mike");
   displayText.clear();
   processOutputText("A", false, false, 0, 80000, Q_GOOD);
   assert(!idleScreen && displayHorizontalLines >= 2);
