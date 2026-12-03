@@ -39,7 +39,7 @@ std::vector<char> timingOutput;
 #define NEO_RGB 0
 #define NEO_KHZ800 0
 #define u8g2_font_6x10_tf 0
-#define u8g2_font_5x8_tf 1
+#define u8g2_font_7x13_tf 1
 #define KEY_UP_ARROW 0xDA
 #define KEY_DOWN_ARROW 0xD9
 #define KEY_LEFT_ARROW 0xD8
@@ -350,23 +350,30 @@ void keyCharacter(const char* pattern, unsigned long unit) {
   loop1();
 }
 
-void testCompactDisplay() {
+void testMetronomeDisplay() {
   resetFixture();
   testCore = 0;
   displayText.clear();
-  showText("A\nB\nC\nD");
-  assert(curLine == 3 && std::string(lines[3]) == "D");
-  assert(dirty == 0x3e);
+  showText("A\nB");
+  assert(curLine == 1 && std::string(lines[1]) == "B");
+  assert(dirty == 0x1e);
   for (int i = 0; i < ROWS; i++) {
     assert(displayText[i].first == STATUS_H + i * ROW_H);
   }
   dirty = 0;
-  showText("\nE");
-  assert(std::string(lines[0]) == "B" && std::string(lines[3]) == "E");
-  assert(dirty == 0x3e);
+  showText("\nC");
+  assert(std::string(lines[0]) == "B" && std::string(lines[1]) == "C");
+  assert(dirty == 0x1e);
+  showText("123456789012345678");
+  assert(std::string(lines[0]) == "C12345678901234567" && std::string(lines[1]) == "8");
+  showText("\b");
+  assert(lines[1][0] == 0);
   dirty = 0;
   drawStatus();
-  assert(dirty == 0x01 && u8g2.font == u8g2_font_6x10_tf);
+  assert(dirty == 0x03 && u8g2.font == u8g2_font_7x13_tf);
+  assert(displayText.back().second.size() * CHAR_W <= 128);
+  drawIdle();
+  assert(u8g2.font == u8g2_font_7x13_tf && displayText.back().first == 40);
 
   auto lit = [](int x, int y) {
     return (u8g2.buffer[(y / 8) * 128 + x] & (1 << (y % 8))) != 0;
@@ -377,16 +384,46 @@ void testCompactDisplay() {
     for (bool high : {false, true}) {
       displayEdges[0] = {1000000, 1060000, 60000, down, high, 60000};
       dirty = 0;
-      renderTrace(1011000);
-      assert(dirty == 0xc0);
+      renderTrace(1031000);
+      assert(dirty == 0xe0);
       assert(lit(127, KEY_Y) == down);
-      assert(lit(127, REF_Y) == (down != high));
-      assert(lit(127, 63));
+      assert(lit(127, REF_Y) == high);
+      assert(lit(127, REF_Y + REF_H - 1) == !high);
+      assert(!lit(127, REF_Y + REF_H / 2));
     }
   }
   displayEdges[0] = {1000000, 1060000, 60000, true, true, 60000};
+  renderTrace(1011000);
+  for (int y = REF_Y; y < REF_Y + REF_H; y++) {
+    assert(lit(127, y));
+    assert(!lit(126, y));
+  }
   renderTrace(1000000 + (unsigned long)(PAUSE_DITS * 60000) + 11000);
-  assert(lit(127, KEY_Y) && lit(127, REF_Y));
+  assert(lit(127, KEY_Y));
+  for (int y = REF_Y; y < REF_Y + REF_H; y++) {
+    assert(!lit(127, y));
+  }
+  renderTrace(2280000); // First sample is the reference's initial high interval.
+  for (int x : {1, 5, 13, 17}) {
+    assert(lit(x, REF_Y) && !lit(x, REF_Y + REF_H / 2));
+    assert(!lit(x, REF_Y + REF_H - 1));
+  }
+  for (int x : {7, 11}) {
+    assert(!lit(x, REF_Y) && !lit(x, REF_Y + REF_H / 2));
+    assert(lit(x, REF_Y + REF_H - 1));
+  }
+  for (int x : {6, 12, 18}) {
+    for (int y = REF_Y; y < REF_Y + REF_H; y++) {
+      assert(lit(x, y));
+    }
+  }
+  displayEdgeCount = 0;
+  renderTrace(2280000);
+  for (int x = 0; x < 128; x++) {
+    for (int y = REF_Y; y < REF_Y + REF_H; y++) {
+      assert(!lit(x, y));
+    }
+  }
 }
 
 void testSpeed() {
@@ -1762,7 +1799,7 @@ int main() {
   testReferencePhaseContinuity();
   testReferenceQuality();
   testRepeatedVAcquisition();
-  testCompactDisplay();
+  testMetronomeDisplay();
   testSpeed();
   testCoreIsolationAndSnapshots();
   testUsbRouting();

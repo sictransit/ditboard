@@ -424,20 +424,19 @@ void scoreEdge(unsigned long t) {
 
 // ---- display ----
 // 128x64 SH1106, full buffer. Layout (pages are 8 px tall):
-//   y  0..7    status row
-//   y  8..47   four text rows          (status + text cover pages 0..5)
-//   y 48..63   trace = pages 6..7      (redrawn after each decoded character)
+//   y  0..12   status row
+//   y 13..38   two text rows           (status + text cover pages 0..4)
+//   y 40..63   trace = pages 5..7      (redrawn after each decoded character)
 // Drawing only fills the buffer and marks pages dirty. serviceDisplay() sends ONE
 // page per call on core 0; I2C never blocks core 1's key polling.
-// Invariant: the text area (pages 0..5) and the trace (pages 6..7) never share a
+// Invariant: the text area (pages 0..4) and the trace (pages 5..7) never share a
 // page, so redrawing one never forces a resend of the other (TRACE_Y is a multiple of 8).
-#define DISPLAY_FONT u8g2_font_6x10_tf
-#define STATUS_FONT u8g2_font_5x8_tf
-const int CHAR_W = 6, ROW_H = 10;  // font cell; change together with DISPLAY_FONT
-const int COLS = 128 / CHAR_W;     // 21 characters per text row
-const int STATUS_H = 8;
-const int ROWS = 4;                // text rows below the status row
-const int TRACE_Y = 48;            // first pixel row of the trace area (a multiple of 8)
+#define DISPLAY_FONT u8g2_font_7x13_tf
+const int CHAR_W = 7, ROW_H = 13;  // font cell; change together with DISPLAY_FONT
+const int COLS = 128 / CHAR_W;     // 18 characters per text row
+const int STATUS_H = ROW_H;
+const int ROWS = 2;                // text rows below the status row
+const int TRACE_Y = 40;            // first pixel row of the trace area (a multiple of 8)
 
 char lines[ROWS][COLS + 1];        // text shown on the OLED (+1 for the terminating 0)
 int curLine = 0, col = 0;          // cursor: current text row and column
@@ -473,12 +472,10 @@ void serviceDisplay() {            // send one dirty page
 void drawStatus() {
   char buf[26];
   int q = (int)(100 * (1.0f - qualityT(displayPhaseErrorDits)) + 0.5f);
-  snprintf(buf, sizeof buf, "%s %2d WPM  Q %3d%%", (usbEpoch & 1) ? "CW" : "OFF",
+  snprintf(buf, sizeof buf, "%s %2dWPM Q %3d%%", (usbEpoch & 1) ? "CW" : "OFF",
            (int)(1200000.0 / displayDitUs + 0.5), q);
   u8g2.setDrawColor(0); u8g2.drawBox(0, 0, 128, STATUS_H); u8g2.setDrawColor(1);
-  u8g2.setFont(STATUS_FONT);
   u8g2.drawStr(0, 0, buf);
-  u8g2.setFont(DISPLAY_FONT);
   markPages(0, STATUS_H - 1);
 }
 
@@ -511,9 +508,11 @@ void drawIdle() {
   const char* rows[5] = {"DITBOARD", ver, "(c) SM5SYO / Mike", "VVV  = keyboard ON",
                          "<SK> = keyboard OFF"};
   u8g2.clearBuffer();
+  u8g2.setFont(u8g2_font_6x10_tf);
   for (int i = 0; i < 5; i++) {
-    u8g2.drawStr(0, i * ROW_H, rows[i]);
+    u8g2.drawStr(0, i * 10, rows[i]);
   }
+  u8g2.setFont(DISPLAY_FONT);
   markPages(0, 63);
   idleScreen = true;
 }
@@ -569,17 +568,16 @@ void showText(const char* s) {
 }
 
 // ---- trace: the key and dit-train reference over the last ~21 dits ----
-// Solid bars show the key. A contrasting band shows reference-high intervals:
-// dark inside a key bar, lit outside it. A dah contains two bands, a dit one.
-// Key bars occupy y 49..61, the reference band y 54..56, and the baseline y 63.
+// Solid key bars sit above a separate, unfilled reference square wave.
+// A correctly aligned dit spans one high pulse; a dah spans high-low-high.
 const int PX_PER_DIT = 6;          // horizontal scale: 128 px = ~21 dits at any speed
-const int KEY_Y = 49, KEY_H = 13;
-const int REF_Y = 54, REF_H = 3;
+const int KEY_Y = 41, KEY_H = 11;
+const int REF_Y = 55, REF_H = 8;
 
 // Draw the trace into the frame buffer (and mark its pages dirty). The picture is a
 // window of 128 px ending at time tEnd. For every pixel column the corresponding time
 // is looked up in the edge history:
-//   - reference band: advance the latest edge's scheduled wave;
+//   - reference wave: advance the latest edge's scheduled wave;
 //     segments older than PAUSE_DITS are blank
 //   - key bars: the key is down if the latest edge before T was a down edge
 // ri/ki only move forward because T increases with x.
@@ -587,12 +585,13 @@ void renderTrace(unsigned long tEnd) {            // tEnd = right edge of the pi
   u8g2.setDrawColor(0);
   u8g2.drawBox(0, TRACE_Y, 128, 64 - TRACE_Y);
   u8g2.setDrawColor(1);
-  u8g2.drawHLine(0, 63, 128);
+  u8g2.drawHLine(0, KEY_Y + KEY_H, 128);
 
   if (displayEdgeCount > 0) {
     float pxDur = displayDitUs / PX_PER_DIT;        // us per pixel
     unsigned long tStart = tEnd - (unsigned long)(128 * pxDur);
     int ri = -1, ki = -1;                         // current reference segment / key edge
+    bool previousReferenceValid = false, previousReferenceHigh = false;
     for (int x = 0; x < 128; x++) {
       unsigned long T = tStart + (unsigned long)(x * pxDur);
       while (ri + 1 < displayEdgeCount && (long)(T - displayEdges[ri + 1].t) >= 0) {
@@ -606,6 +605,7 @@ void renderTrace(unsigned long tEnd) {            // tEnd = right edge of the pi
       if (keyDown) {
         u8g2.drawVLine(x, KEY_Y, KEY_H);
       }
+      bool referenceValid = false, referenceHigh = false;
       if (ri >= 0) {
         const Edge& r = displayEdges[ri];
         float dt = (float)(long)(T - r.t);
@@ -614,13 +614,20 @@ void renderTrace(unsigned long tEnd) {            // tEnd = right edge of the pi
           bool high = r.referenceHigh;
           unsigned long period = r.referencePeriodUs;
           advanceReference(T, next, high, period, r.ditUs);
-          if (high) {
-            u8g2.setDrawColor(keyDown ? 0 : 1);
-            u8g2.drawVLine(x, REF_Y, REF_H);
-            u8g2.setDrawColor(1);
-          }
+          referenceValid = true;
+          referenceHigh = high;
         }
       }
+      if (referenceValid) {
+        if ((previousReferenceValid && referenceHigh != previousReferenceHigh) ||
+            (!previousReferenceValid && referenceHigh && x > 0)) {
+          u8g2.drawVLine(x, REF_Y, REF_H);
+        } else {
+          u8g2.drawVLine(x, referenceHigh ? REF_Y : REF_Y + REF_H - 1, 1);
+        }
+      }
+      previousReferenceValid = referenceValid;
+      previousReferenceHigh = referenceHigh;
     }
   }
   markPages(TRACE_Y, 63);
