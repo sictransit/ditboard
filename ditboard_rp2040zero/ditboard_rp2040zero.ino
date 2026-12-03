@@ -569,7 +569,7 @@ void showText(const char* s) {
 
 // ---- trace: the key and dit-train reference over the last ~21 dits ----
 // Solid key bars sit above a separate, unfilled reference square wave.
-// A correctly aligned dit spans one high pulse; a dah spans high-low-high.
+// A correctly aligned dit spans one low pulse; a dah spans low-high-low.
 const int PX_PER_DIT = 6;          // horizontal scale: 128 px = ~21 dits at any speed
 const int KEY_Y = 41, KEY_H = 11;
 const int REF_Y = 55, REF_H = 8;
@@ -623,7 +623,8 @@ void renderTrace(unsigned long tEnd) {            // tEnd = right edge of the pi
             (!previousReferenceValid && referenceHigh && x > 0)) {
           u8g2.drawVLine(x, REF_Y, REF_H);
         } else {
-          u8g2.drawVLine(x, referenceHigh ? REF_Y : REF_Y + REF_H - 1, 1);
+          // The internal high state cues key-down, so draw it at the low level.
+          u8g2.drawVLine(x, referenceHigh ? REF_Y + REF_H - 1 : REF_Y, 1);
         }
       }
       previousReferenceValid = referenceValid;

@@ -387,8 +387,8 @@ void testMetronomeDisplay() {
       renderTrace(1031000);
       assert(dirty == 0xe0);
       assert(lit(127, KEY_Y) == down);
-      assert(lit(127, REF_Y) == high);
-      assert(lit(127, REF_Y + REF_H - 1) == !high);
+      assert(lit(127, REF_Y) == !high);
+      assert(lit(127, REF_Y + REF_H - 1) == high);
       assert(!lit(127, REF_Y + REF_H / 2));
     }
   }
@@ -403,14 +403,14 @@ void testMetronomeDisplay() {
   for (int y = REF_Y; y < REF_Y + REF_H; y++) {
     assert(!lit(127, y));
   }
-  renderTrace(2280000); // First sample is the reference's initial high interval.
+  renderTrace(2280000); // First sample is the initial key-down cue, drawn low.
   for (int x : {1, 5, 13, 17}) {
-    assert(lit(x, REF_Y) && !lit(x, REF_Y + REF_H / 2));
-    assert(!lit(x, REF_Y + REF_H - 1));
-  }
-  for (int x : {7, 11}) {
     assert(!lit(x, REF_Y) && !lit(x, REF_Y + REF_H / 2));
     assert(lit(x, REF_Y + REF_H - 1));
+  }
+  for (int x : {7, 11}) {
+    assert(lit(x, REF_Y) && !lit(x, REF_Y + REF_H / 2));
+    assert(!lit(x, REF_Y + REF_H - 1));
   }
   for (int x : {6, 12, 18}) {
     for (int y = REF_Y; y < REF_Y + REF_H; y++) {
@@ -1641,14 +1641,14 @@ void testReferencePhaseContinuity() {
       }
       displayDitUs = ditUs;
       testCore = 0;
-      auto referenceAtRight = [&](unsigned long elapsed) {
+      auto referenceLowAtRight = [&](unsigned long elapsed) {
         displayVerticalLines.clear();
         renderTrace(start + elapsed + (unsigned long)(ditUs / PX_PER_DIT));
         return std::find(displayVerticalLines.begin(), displayVerticalLines.end(),
-                         std::make_pair(127, REF_Y)) != displayVerticalLines.end();
+                         std::make_pair(127, REF_Y + REF_H - 1)) != displayVerticalLines.end();
       };
-      assert(!referenceAtRight(272000));
-      assert(referenceAtRight(350000));
+      assert(!referenceLowAtRight(272000));
+      assert(referenceLowAtRight(350000));
     }
   }
 

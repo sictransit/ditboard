@@ -107,18 +107,19 @@ The status row begins with `OFF` while offline and `CW` while online. WPM and Q 
 | PSE K                    |  text row 2     (y 26..38)
 | ####  ############      |  key bars       (y 41..51)
 | ---------------------- |  key baseline   (y 52)
-| +---+ +---+ +---+       |  reference high (y 55)
+|     +-+   +-+   +--     |  reference high (y 55)
 | |   | |   | |   |       |
-| +   +-+   +-+   +--     |  reference low  (y 62)
+| +---+ +---+ +---+       |  reference low  (y 62)
 +--------------------------+
 ```
 
 Status and decoded text use a larger 7x13 font. The idle screen retains its smaller font so all controls
 remain visible. Two decoded-text rows leave room for the metronome's separate key and reference lanes.
 After each decoded character the trace shows about 21 dits (6 px per dit at any speed). Solid bars show when
-the key was down. The unfilled reference square wave is high when the key should be down and low between
-beats, with vertical edges joining the levels. A correctly aligned dit spans one high pulse; a dah spans
-high-low-high. Early, late, short or long key bars stand out against those reference edges. The reference
+the key was down. The unfilled reference square wave falls when the key should go down and rises when it
+should go up, with vertical edges joining the levels. A correctly aligned dit spans one low pulse; a dah spans
+low-high-low. This display polarity does not change the active-high GP11 reference output.
+Early, late, short or long key bars stand out against those reference edges. The reference
 wave is blank before its first recorded edge and after a pause.
 
 ---
