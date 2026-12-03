@@ -142,8 +142,8 @@ key should have been down*, and it leaves room for three text rows.
 | Buzzer drive | GP15 | `tone()` square wave into the transistor base |
 | OLED SDA / SCL | GP4 / GP5 | I²C0, the Arduino-Pico default pair |
 | Quality indicator | GP16 | the onboard WS2812; no wiring |
-| Accepted key-down output | GP12 | `KEY_DOWN_PIN`: HIGH = down, LOW = up; optional external LED with series resistor |
-| Dit-train reference output | GP11 | `DIT_TRAIN_PIN`: HIGH = reference down, LOW = up or inactive; scope ground to GND |
+| Accepted key-down output | GP12 (TP1) | `KEY_DOWN_PIN`: HIGH = down, LOW = up; optional external LED with series resistor |
+| Dit-train reference output | GP11 (TP2) | `DIT_TRAIN_PIN`: HIGH = reference down, LOW = up or inactive; scope ground to GND |
 | 3.3 V | 3V3 pad | OLED supply |
 | 5 V | 5V pad | buzzer supply (USB 5 V) |
 
@@ -312,7 +312,7 @@ can be missed. Contact bounce lasting longer than the lockout can produce stray 
 
 #### Scope outputs
 
-GP12 provides a 3.3 V logic output: HIGH for an accepted
+TP1 (GP12) provides a 3.3 V logic output: HIGH for an accepted
 straight-key mark or a generated paddle mark, LOW for key-up. It works online and offline and stays
 LOW during command acknowledgement tones. The output latch is set LOW before enabling the pin as
 an output at startup; before firmware initialization the pad is not driven. Set `KEY_DOWN_PIN` to `-1`
@@ -328,15 +328,15 @@ For a four-channel capture, use:
 | Channel | Probe point | What to compare |
 |---|---|---|
 | CH1 | GP14, MCU side of R4/C3 | filtered key input; falling edge = contact closed |
-| CH2 | GP12 | accepted key state; rising edge = key-down |
+| CH2 | TP1 (GP12) | accepted key state; rising edge = key-down |
 | CH3 | GP16 | WS2812 data bursts at 800 kbit/s, not a simple LED-on waveform |
 | CH4 | GP15, MCU side of R3 | 600 Hz buzzer drive; includes command acknowledgement tones |
 
 Use high-impedance x10 probes and connect all probe grounds only to board GND / jack sleeve.
 Check earth-referenced scope and USB grounding first; do not connect a transmitter keying voltage
-to these GPIOs. Compare GP14 falling/rising edges with GP12 rising/falling edges, respectively,
+to these GPIOs. Compare GP14 falling/rising edges with TP1 (GP12) rising/falling edges, respectively,
 and measure delay and jitter across repeated presses and releases, both online and offline.
-In paddle mode GP12 shows generated marks, not paddle-contact duration.
+In paddle mode TP1 (GP12) shows generated marks, not paddle-contact duration.
 To inspect the input filter separately, move CH3 from GP16 to the jack tip before R4.
 GP16 bursts include colour refreshes, so burst occurrence alone does not indicate a light transition;
 use WS2812 decoding or an optical sensor to measure actual LED behaviour.
@@ -433,9 +433,9 @@ interrupts while feeding it; `show()` can also wait for the LED's latch interval
 the on/off state changes or the colour needs refreshing. These costs are library-dependent and unmeasured.
 The brightness is capped at 40 of 255. If red and green look swapped, change `NEO_GRB` to `NEO_RGB`.
 
-GP11 outputs the same reference independently of the RGB LED and online state. It goes HIGH on the
+TP2 (GP11) outputs the same reference independently of the RGB LED and online state. It goes HIGH on the
 reference's key-down half, LOW on the key-up half, and remains LOW before the first key-down and after
-the reference stops. Scope it against GP12 to compare the reference with accepted keying. Its transitions
+the reference stops. Scope it against TP1 (GP12) to compare the reference with accepted keying. Its transitions
 are polled on core 1, not hardware-timed; timing jitter and the overhead have not been measured on hardware.
 
 ### 9.6 The OLED
