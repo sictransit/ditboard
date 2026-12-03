@@ -39,6 +39,7 @@ std::vector<char> timingOutput;
 #define NEO_RGB 0
 #define NEO_KHZ800 0
 #define u8g2_font_6x10_tf 0
+#define u8g2_font_7x13_tf 1
 #define KEY_UP_ARROW 0xDA
 #define KEY_DOWN_ARROW 0xD9
 #define KEY_LEFT_ARROW 0xD8
@@ -106,23 +107,47 @@ struct {
 } Wire;
 struct U8G2_SH1106_128X64_NONAME_F_HW_I2C {
   uint8_t buffer[1024] = {};
+  int color = 1, font = u8g2_font_6x10_tf;
   explicit U8G2_SH1106_128X64_NONAME_F_HW_I2C(int) {}
   void begin() { assert(testCore == 0); }
   void setBusClock(int) { assert(testCore == 0); }
-  void setFont(int) { assert(testCore == 0); }
+  void setFont(int value) { assert(testCore == 0); font = value; }
   void setFontPosTop() { assert(testCore == 0); }
   void clearBuffer() { assert(testCore == 0); memset(buffer, 0, sizeof buffer); displayClears++; }
   void sendBuffer() { assert(testCore == 0); displayTransfers++; }
-  void setDrawColor(int) { assert(testCore == 0); }
-  void drawBox(int, int, int, int) { assert(testCore == 0); }
+  void setDrawColor(int value) { assert(testCore == 0); color = value; }
+  void pixel(int x, int y) {
+    assert(testCore == 0 && x >= 0 && x < 128 && y >= 0 && y < 64);
+    uint8_t mask = 1 << (y % 8);
+    if (color) {
+      buffer[(y / 8) * 128 + x] |= mask;
+    } else {
+      buffer[(y / 8) * 128 + x] &= ~mask;
+    }
+  }
+  void drawBox(int x, int y, int w, int h) {
+    for (int dx = 0; dx < w; dx++) {
+      for (int dy = 0; dy < h; dy++) {
+        pixel(x + dx, y + dy);
+      }
+    }
+  }
   void drawStr(int, int y, const char* text) {
     assert(testCore == 0);
     displayText.emplace_back(y, text);
   }
-  void drawHLine(int, int, int) { assert(testCore == 0); displayHorizontalLines++; }
-  void drawVLine(int x, int y, int) {
+  void drawHLine(int x, int y, int w) {
+    displayHorizontalLines++;
+    for (int dx = 0; dx < w; dx++) {
+      pixel(x + dx, y);
+    }
+  }
+  void drawVLine(int x, int y, int h) {
     assert(testCore == 0);
     displayVerticalLines.emplace_back(x, y);
+    for (int dy = 0; dy < h; dy++) {
+      pixel(x, y + dy);
+    }
   }
   void updateDisplayArea(int, int, int, int) { assert(testCore == 0); displayTransfers++; }
   uint8_t* getBufferPtr() { assert(testCore == 0); return buffer; }
@@ -221,6 +246,7 @@ void resetFixture() {
   outputDropped.store(0);
   keyboardState.store(0);
   usbEpoch = 0;
+  displayResetEpoch = 0;
   reportedOutputDropped = 0;
   usbKeyHead = usbKeyCount = 0;
   usbKeyDown = false;
@@ -323,6 +349,82 @@ void keyCharacter(const char* pattern, unsigned long unit) {
   }
   testTime += 3 * unit;
   loop1();
+}
+
+void testMetronomeDisplay() {
+  resetFixture();
+  testCore = 0;
+  displayText.clear();
+  showText("A\nB");
+  assert(curLine == 1 && std::string(lines[1]) == "B");
+  assert(dirty == 0x1e);
+  for (int i = 0; i < ROWS; i++) {
+    assert(displayText[i].first == STATUS_H + i * ROW_H);
+  }
+  dirty = 0;
+  showText("\nC");
+  assert(std::string(lines[0]) == "B" && std::string(lines[1]) == "C");
+  assert(dirty == 0x1e);
+  showText("123456789012345678");
+  assert(std::string(lines[0]) == "C12345678901234567" && std::string(lines[1]) == "8");
+  showText("\b");
+  assert(lines[1][0] == 0);
+  dirty = 0;
+  drawStatus();
+  assert(dirty == 0x03 && u8g2.font == u8g2_font_7x13_tf);
+  assert(displayText.back().second.size() * CHAR_W <= 128);
+  drawIdle();
+  assert(u8g2.font == u8g2_font_7x13_tf && displayText.back().first == 40);
+
+  auto lit = [](int x, int y) {
+    return (u8g2.buffer[(y / 8) * 128 + x] & (1 << (y % 8))) != 0;
+  };
+  displayDitUs = 60000;
+  displayEdgeCount = 1;
+  for (bool down : {false, true}) {
+    for (bool high : {false, true}) {
+      displayEdges[0] = {1000000, 1060000, 60000, down, high, 60000};
+      dirty = 0;
+      renderTrace(1031000);
+      assert(dirty == 0xe0);
+      assert(lit(127, KEY_Y) == down);
+      assert(lit(127, REF_Y) == !high);
+      assert(lit(127, REF_Y + REF_H - 1) == high);
+      assert(!lit(127, REF_Y + REF_H / 2));
+    }
+  }
+  displayEdges[0] = {1000000, 1060000, 60000, true, true, 60000};
+  renderTrace(1011000);
+  for (int y = REF_Y; y < REF_Y + REF_H; y++) {
+    assert(lit(127, y));
+    assert(!lit(126, y));
+  }
+  renderTrace(1000000 + (unsigned long)(PAUSE_DITS * 60000) + 11000);
+  assert(lit(127, KEY_Y));
+  for (int y = REF_Y; y < REF_Y + REF_H; y++) {
+    assert(!lit(127, y));
+  }
+  renderTrace(2280000); // First sample is the initial key-down cue, drawn low.
+  for (int x : {1, 5, 13, 17}) {
+    assert(!lit(x, REF_Y) && !lit(x, REF_Y + REF_H / 2));
+    assert(lit(x, REF_Y + REF_H - 1));
+  }
+  for (int x : {7, 11}) {
+    assert(lit(x, REF_Y) && !lit(x, REF_Y + REF_H / 2));
+    assert(!lit(x, REF_Y + REF_H - 1));
+  }
+  for (int x : {6, 12, 18}) {
+    for (int y = REF_Y; y < REF_Y + REF_H; y++) {
+      assert(lit(x, y));
+    }
+  }
+  displayEdgeCount = 0;
+  renderTrace(2280000);
+  for (int x = 0; x < 128; x++) {
+    for (int y = REF_Y; y < REF_Y + REF_H; y++) {
+      assert(!lit(x, y));
+    }
+  }
 }
 
 void testSpeed() {
@@ -937,6 +1039,8 @@ void testOfflineBacklog() {
 
   resetOnlineFixture();
   testCore = 0;
+  showText("OLD");
+  displayEdgeCount = 1;
   queueKey('Y');
   testCore = 1;
   for (int i = 0; i < OUTPUT_N; i++) {
@@ -949,9 +1053,21 @@ void testOfflineBacklog() {
   assert(keyboardEpoch == 3 && outputDropped.load() == 4);
   drainOutput(); // core 0 sees online both times, but the session changed
   assert(reports.empty() && usbKeyCount == 0);
+  assert(lines[0][0] == 0 && curLine == 0 && col == 0 && displayEdgeCount == 0);
   decode("-...");
   drainOutput();
   assert((reports == std::vector<int>{'b',0}));
+
+  resetOnlineFixture();
+  testCore = 0;
+  showText("OLD");
+  testCore = 1;
+  decode("...-.-");
+  decode("...-");
+  decode("...-");
+  decode("...-");
+  drainOutput();
+  assert(!idleScreen && std::string(lines[0]) == "VVV");
 }
 
 void testOfflineIdleScreen() {
@@ -968,6 +1084,8 @@ void testOfflineIdleScreen() {
   assert(serialText.find("A") != std::string::npos);
   loop();
   assert(idleScreen && serialText.find("<SK>") != std::string::npos);
+  assert(lines[0][0] == 0 && lines[1][0] == 0);
+  assert(curLine == 0 && col == 0 && displayEdgeCount == 0);
   assert(displayText.size() >= 5);
   assert(displayText[displayText.size() - 5].second == "DITBOARD");
   assert(displayText.back().second == "<SK> = keyboard OFF");
@@ -979,6 +1097,30 @@ void testOfflineIdleScreen() {
   decode("...-.-");
   drainOutput();
   assert(idleScreen);
+
+  resetOnlineFixture();
+  keyCharacter(".-", 80000);
+  drainOutput();
+  assert(std::string(lines[0]) == "A" && displayEdgeCount > 0);
+  keyCharacter("...-.-", 80000);
+  assert(edgeCount == 0);
+  drainOutput();
+  assert(idleScreen && lines[0][0] == 0 && displayEdgeCount == 0);
+  testCore = 0;
+  leaveIdle();
+  assert(!idleScreen && lines[0][0] == 0 && displayEdgeCount == 0);
+  for (int x = 0; x < 128; x++) {
+    for (int y = REF_Y; y < REF_Y + REF_H; y++) {
+      assert(!(u8g2.buffer[(y / 8) * 128 + x] & (1 << (y % 8))));
+    }
+  }
+  unsigned long newStart = testTime;
+  keyCharacter("-...", 80000);
+  drainOutput();
+  assert(std::string(lines[0]) == "B" && displayEdgeCount > 0);
+  for (int i = 0; i < displayEdgeCount; i++) {
+    assert((long)(displayEdges[i].t - newStart) > 0);
+  }
 }
 
 void testPaddleSpeedCommands() {
@@ -1540,14 +1682,14 @@ void testReferencePhaseContinuity() {
       }
       displayDitUs = ditUs;
       testCore = 0;
-      auto referenceAtRight = [&](unsigned long elapsed) {
+      auto referenceLowAtRight = [&](unsigned long elapsed) {
         displayVerticalLines.clear();
         renderTrace(start + elapsed + (unsigned long)(ditUs / PX_PER_DIT));
         return std::find(displayVerticalLines.begin(), displayVerticalLines.end(),
-                         std::make_pair(127, REF_Y)) != displayVerticalLines.end();
+                         std::make_pair(127, REF_Y + REF_H - 1)) != displayVerticalLines.end();
       };
-      assert(!referenceAtRight(272000));
-      assert(referenceAtRight(350000));
+      assert(!referenceLowAtRight(272000));
+      assert(referenceLowAtRight(350000));
     }
   }
 
@@ -1668,7 +1810,7 @@ int main() {
   assert(displayText[2].second == "(c) SM5SYO / Mike");
   displayText.clear();
   processOutputText("A", false, false, 0, 80000, Q_GOOD);
-  assert(!idleScreen && displayHorizontalLines >= 2);
+  assert(!idleScreen && displayHorizontalLines >= 1);
   assert(std::find_if(displayText.begin(), displayText.end(), [](const auto& text) {
     return text.first == 0 && text.second.find("OFF") == 0 && text.second.find("WPM") != std::string::npos;
   }) != displayText.end());
@@ -1698,6 +1840,7 @@ int main() {
   testReferencePhaseContinuity();
   testReferenceQuality();
   testRepeatedVAcquisition();
+  testMetronomeDisplay();
   testSpeed();
   testCoreIsolationAndSnapshots();
   testUsbRouting();

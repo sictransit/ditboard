@@ -70,7 +70,7 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
 - **Keying coach:**
   - online, the board's **RGB LED (a WS2812 "NeoPixel" on GP16) blinks in the beat of the dit train**;
     its colour goes green → red with your phase error. Offline, it instead blinks blue, one second on / one second off,
-  - after each character a **trace** on the OLED shows your key and, in a thin strip below it, the dit train,
+  - after each character a **trace** on the OLED shows your key above a dit-train square wave,
   - the status row shows **WPM** and **Q %** (quality).
 - **Command mode:** `<CMD>` (`-.-.-`) followed by one character selects a command
   (`U D L R H E X T N` = up, down, left, right, home, end, delete, tab, enter). These send real USB keys only online;
@@ -96,26 +96,32 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
 ### The display (128×64 OLED, SH1106)
 
 At boot and when `<SK>` takes the keyboard offline, the OLED shows DitBoard, the firmware version,
-attribution, and the `VVV`/`<SK>` controls. The next decoded output switches to the normal layout below.
+attribution, and the `VVV`/`<SK>` controls. Entering idle clears the displayed text and trace history;
+the next decoded output switches to the normal layout below with fresh text and keying history.
 
 The status row begins with `OFF` while offline and `CW` while online. WPM and Q remain local feedback in both modes.
 
 ```
 +--------------------------+
-| CW 15 WPM  Q  87%        |  status row     (y 0..9)
-| CQ CQ CQ DE SM5SYO       |  text row 1     (21 columns, y 10..19)
-| PSE K                    |  text row 2     (y 20..29)
-|                          |  text row 3     (y 30..39)
-|  ######....##########..  |  key lane       (y 41..54): where the key really was down
-| ------------------------ |  baseline       (y 55)
-|  ######....######..####  |  dit-train strip (y 57..60): where it SHOULD have been down
-+--------------------------+  baseline       (y 61)
+| CW 15WPM Q  87%          |  status row     (y 0..12)
+| CQ CQ DE SM5SYO          |  text row 1     (18 columns, y 13..25)
+| PSE K                    |  text row 2     (y 26..38)
+| ####  ############      |  key bars       (y 41..51)
+| ---------------------- |  key baseline   (y 52)
+|     +-+   +-+   +--     |  reference high (y 55)
+| |   | |   | |   |       |
+| +---+ +---+ +---+       |  reference low  (y 62)
++--------------------------+
 ```
 
-After each decoded character the trace shows about 21 dits (6 px per dit at any speed). Keyed perfectly, every
-key bar sits exactly above reference bars: a dit above one bar, a dah above bar-gap-bar. Early, late, short or
-long elements show up as misalignment. The reference strip is deliberately thin: it only has to show *where the
-key should have been down*, and it leaves room for three text rows.
+Status and decoded text use a larger 7x13 font. The idle screen retains its smaller font so all controls
+remain visible. Two decoded-text rows leave room for the metronome's separate key and reference lanes.
+After each decoded character the trace shows about 21 dits (6 px per dit at any speed). Solid bars show when
+the key was down. The unfilled reference square wave falls when the key should go down and rises when it
+should go up, with vertical edges joining the levels. A correctly aligned dit spans one low pulse; a dah spans
+low-high-low. This display polarity does not change the active-high GP11 reference output.
+Early, late, short or long key bars stand out against those reference edges. The reference
+wave is blank before its first recorded edge and after a pause.
 
 ---
 
@@ -455,9 +461,9 @@ The display is driven in **full-buffer** mode, but sent in pieces:
 - The text area (pages 0..4) and the trace (pages 5..7) never share a page.
 
 Trace rendering (`renderTrace`) walks the 128 pixel columns left to right. Each column maps to a time (6 px per
-dit, window ending when the character was flushed). The reference strip advances the stored segment that
+dit, window ending when the character was flushed). The reference wave advances the stored segment that
 applies at that time, using its scheduled transition, level, half-period and dit estimate;
-the key lane uses the stored real edge times. Segments take effect at the accepted key edge, never retroactively.
+the key bars use the stored real edge times. Segments take effect at the accepted key edge, never retroactively.
 Mark-release records are captured before speed adaptation; the trace does not record every subsequent
 live-reference speed update between edges.
 
@@ -481,11 +487,12 @@ live-reference speed update between edges.
 | `OFFLINE_BLINK_US` | 1000000 | each on/off interval of the offline blue blink |
 | thresholds in code | 2 / 2.5 / 5 dits | dit-dah, end of character, end of word |
 | `PX_PER_DIT` | 6 | trace time scale |
-| `ROWS`, `TRACE_Y`, `KEY_Y/H`, `REF_Y/H` | 3, 40, 41/14, 57/4 | display geometry (keep `TRACE_Y` a multiple of 8) |
+| `ROWS`, `TRACE_Y`, `KEY_Y/H`, `REF_Y/H` | 2, 40, 41/11, 55/8 | display geometry (keep `TRACE_Y` a multiple of 8) |
 | `setBrightness` | 40 | RGB LED brightness (0-255) |
 | `KEY_DOWN_PIN` | 12 | accepted key-down scope output; `-1` disables it |
 | `DIT_TRAIN_PIN` | 11 | dit-train reference scope output; `-1` disables it |
-| `DISPLAY_FONT`, `CHAR_W`, `ROW_H` | 6x10, 6, 10 | text geometry; change together |
+| `DISPLAY_FONT`, `CHAR_W`, `ROW_H` | 7x13, 7, 13 | text and status geometry; change together |
+| `STATUS_H` | `ROW_H` (13) | status row height |
 
 ---
 
@@ -572,8 +579,8 @@ when not keying. Rebuild without the define for normal use.
 - **Interrupt-driven edge timestamps** if measured local polling jitter needs further improvement.
 - **Tuning on the real hardware:** `Q_GOOD`, `Q_BAD`, `DEBOUNCE_US`, and the readability of the compact
   trace.
-- **Optional:** markers at each real edge showing how early or late it was; a metronome-style audible beat; a larger
-  font (fewer columns and rows); persistent settings.
+- **Optional:** markers at each real edge showing how early or late it was; a metronome-style audible beat;
+  persistent settings.
 
 ---
 
