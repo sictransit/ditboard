@@ -39,6 +39,7 @@ std::vector<char> timingOutput;
 #define NEO_RGB 0
 #define NEO_KHZ800 0
 #define u8g2_font_6x10_tf 0
+#define u8g2_font_5x8_tf 1
 #define KEY_UP_ARROW 0xDA
 #define KEY_DOWN_ARROW 0xD9
 #define KEY_LEFT_ARROW 0xD8
@@ -106,23 +107,47 @@ struct {
 } Wire;
 struct U8G2_SH1106_128X64_NONAME_F_HW_I2C {
   uint8_t buffer[1024] = {};
+  int color = 1, font = u8g2_font_6x10_tf;
   explicit U8G2_SH1106_128X64_NONAME_F_HW_I2C(int) {}
   void begin() { assert(testCore == 0); }
   void setBusClock(int) { assert(testCore == 0); }
-  void setFont(int) { assert(testCore == 0); }
+  void setFont(int value) { assert(testCore == 0); font = value; }
   void setFontPosTop() { assert(testCore == 0); }
   void clearBuffer() { assert(testCore == 0); memset(buffer, 0, sizeof buffer); displayClears++; }
   void sendBuffer() { assert(testCore == 0); displayTransfers++; }
-  void setDrawColor(int) { assert(testCore == 0); }
-  void drawBox(int, int, int, int) { assert(testCore == 0); }
+  void setDrawColor(int value) { assert(testCore == 0); color = value; }
+  void pixel(int x, int y) {
+    assert(testCore == 0 && x >= 0 && x < 128 && y >= 0 && y < 64);
+    uint8_t mask = 1 << (y % 8);
+    if (color) {
+      buffer[(y / 8) * 128 + x] |= mask;
+    } else {
+      buffer[(y / 8) * 128 + x] &= ~mask;
+    }
+  }
+  void drawBox(int x, int y, int w, int h) {
+    for (int dx = 0; dx < w; dx++) {
+      for (int dy = 0; dy < h; dy++) {
+        pixel(x + dx, y + dy);
+      }
+    }
+  }
   void drawStr(int, int y, const char* text) {
     assert(testCore == 0);
     displayText.emplace_back(y, text);
   }
-  void drawHLine(int, int, int) { assert(testCore == 0); displayHorizontalLines++; }
-  void drawVLine(int x, int y, int) {
+  void drawHLine(int x, int y, int w) {
+    displayHorizontalLines++;
+    for (int dx = 0; dx < w; dx++) {
+      pixel(x + dx, y);
+    }
+  }
+  void drawVLine(int x, int y, int h) {
     assert(testCore == 0);
     displayVerticalLines.emplace_back(x, y);
+    for (int dy = 0; dy < h; dy++) {
+      pixel(x, y + dy);
+    }
   }
   void updateDisplayArea(int, int, int, int) { assert(testCore == 0); displayTransfers++; }
   uint8_t* getBufferPtr() { assert(testCore == 0); return buffer; }
@@ -323,6 +348,45 @@ void keyCharacter(const char* pattern, unsigned long unit) {
   }
   testTime += 3 * unit;
   loop1();
+}
+
+void testCompactDisplay() {
+  resetFixture();
+  testCore = 0;
+  displayText.clear();
+  showText("A\nB\nC\nD");
+  assert(curLine == 3 && std::string(lines[3]) == "D");
+  assert(dirty == 0x3e);
+  for (int i = 0; i < ROWS; i++) {
+    assert(displayText[i].first == STATUS_H + i * ROW_H);
+  }
+  dirty = 0;
+  showText("\nE");
+  assert(std::string(lines[0]) == "B" && std::string(lines[3]) == "E");
+  assert(dirty == 0x3e);
+  dirty = 0;
+  drawStatus();
+  assert(dirty == 0x01 && u8g2.font == u8g2_font_6x10_tf);
+
+  auto lit = [](int x, int y) {
+    return (u8g2.buffer[(y / 8) * 128 + x] & (1 << (y % 8))) != 0;
+  };
+  displayDitUs = 60000;
+  displayEdgeCount = 1;
+  for (bool down : {false, true}) {
+    for (bool high : {false, true}) {
+      displayEdges[0] = {1000000, 1060000, 60000, down, high, 60000};
+      dirty = 0;
+      renderTrace(1011000);
+      assert(dirty == 0xc0);
+      assert(lit(127, KEY_Y) == down);
+      assert(lit(127, REF_Y) == (down != high));
+      assert(lit(127, 63));
+    }
+  }
+  displayEdges[0] = {1000000, 1060000, 60000, true, true, 60000};
+  renderTrace(1000000 + (unsigned long)(PAUSE_DITS * 60000) + 11000);
+  assert(lit(127, KEY_Y) && lit(127, REF_Y));
 }
 
 void testSpeed() {
@@ -1668,7 +1732,7 @@ int main() {
   assert(displayText[2].second == "(c) SM5SYO / Mike");
   displayText.clear();
   processOutputText("A", false, false, 0, 80000, Q_GOOD);
-  assert(!idleScreen && displayHorizontalLines >= 2);
+  assert(!idleScreen && displayHorizontalLines >= 1);
   assert(std::find_if(displayText.begin(), displayText.end(), [](const auto& text) {
     return text.first == 0 && text.second.find("OFF") == 0 && text.second.find("WPM") != std::string::npos;
   }) != displayText.end());
@@ -1698,6 +1762,7 @@ int main() {
   testReferencePhaseContinuity();
   testReferenceQuality();
   testRepeatedVAcquisition();
+  testCompactDisplay();
   testSpeed();
   testCoreIsolationAndSnapshots();
   testUsbRouting();

@@ -34,7 +34,7 @@ If you are asked to modify this project, these are the facts that matter:
 | Cross-core rule | an 8-event SDK queue carries copied snapshots; an atomic keyboard session token gates HID independently of queue capacity. Never access another core's mutable decoder state or wait for queue space |
 | Display rule | drawing only fills the buffer and sets `dirty` bits; core 0 sends **one 8-px page per pass**, independently of the key |
 | Speed tracking | 7 of 8 raw marks must fit a common 1:3 dit/dah ratio; three confirmations need fresh windows; trusted dit changes by at most 3% per accepted mark |
-| Layout invariant | text pages (0..4) and trace pages (5..7) never share a page (`TRACE_Y` = 40, a multiple of 8) |
+| Layout invariant | text pages (0..5) and trace pages (6..7) never share a page (`TRACE_Y` = 48, a multiple of 8) |
 | History | `edges[]` ring buffer (32 records) feeds the trace; cleared when a new phrase locks |
 | Arduino IDE trap | generated prototypes can precede custom type declarations; keep free-function signatures primitive or provide correctly placed declarations. `edgeIdx()` returns `int` for that reason |
 | Order matters | `scoreEdge()` must run **before** `dit` is adapted; the sidetone is switched **before** any slow work |
@@ -70,7 +70,7 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
 - **Keying coach:**
   - online, the board's **RGB LED (a WS2812 "NeoPixel" on GP16) blinks in the beat of the dit train**;
     its colour goes green → red with your phase error. Offline, it instead blinks blue, one second on / one second off,
-  - after each character a **trace** on the OLED shows your key and, in a thin strip below it, the dit train,
+  - after each character a **trace** on the OLED overlays your key and the dit train,
   - the status row shows **WPM** and **Q %** (quality).
 - **Command mode:** `<CMD>` (`-.-.-`) followed by one character selects a command
   (`U D L R H E X T N` = up, down, left, right, home, end, delete, tab, enter). These send real USB keys only online;
@@ -102,20 +102,23 @@ The status row begins with `OFF` while offline and `CW` while online. WPM and Q 
 
 ```
 +--------------------------+
-| CW 15 WPM  Q  87%        |  status row     (y 0..9)
-| CQ CQ CQ DE SM5SYO       |  text row 1     (21 columns, y 10..19)
-| PSE K                    |  text row 2     (y 20..29)
-|                          |  text row 3     (y 30..39)
-|  ######....##########..  |  key lane       (y 41..54): where the key really was down
-| ------------------------ |  baseline       (y 55)
-|  ######....######..####  |  dit-train strip (y 57..60): where it SHOULD have been down
-+--------------------------+  baseline       (y 61)
+| CW 15 WPM  Q  87%        |  status row     (y 0..7, smaller font)
+| CQ CQ CQ DE SM5SYO       |  text row 1     (21 columns, y 8..17)
+| PSE K                    |  text row 2     (y 18..27)
+|                          |  text row 3     (y 28..37)
+|                          |  text row 4     (y 38..47)
+| ####..############...... |  key bars       (y 49..61)
+| ..........####.......... |  reference band (y 54..56)
+| ####..############...... |
++--------------------------+  baseline       (y 63)
 ```
 
-After each decoded character the trace shows about 21 dits (6 px per dit at any speed). Keyed perfectly, every
-key bar sits exactly above reference bars: a dit above one bar, a dah above bar-gap-bar. Early, late, short or
-long elements show up as misalignment. The reference strip is deliberately thin: it only has to show *where the
-key should have been down*, and it leaves room for three text rows.
+In the schematic trace, `#` is lit and `.` is dark.
+After each decoded character the trace shows about 21 dits (6 px per dit at any speed). Solid bars show when
+the key was down. The reference-high intervals appear as a contrasting band: dark inside a key bar and lit
+outside it. A correctly aligned dit contains one dark band; a dah contains two, separated by the lit
+reference-low interval. A lit band outside a key bar reveals an early release or late press. The reference
+band disappears after a pause.
 
 ---
 
@@ -452,12 +455,12 @@ The display is driven in **full-buffer** mode, but sent in pieces:
 - Drawing functions only change the RAM buffer and mark 8-pixel *pages* dirty.
 - `serviceDisplay()` sends the lowest dirty page (128 bytes, roughly 3 ms at 400 kHz) and is called **once per
   core 0 loop pass**, even while the key is down. Core 1 continues polling independently.
-- The text area (pages 0..4) and the trace (pages 5..7) never share a page.
+- The text area (pages 0..5) and the trace (pages 6..7) never share a page.
 
 Trace rendering (`renderTrace`) walks the 128 pixel columns left to right. Each column maps to a time (6 px per
-dit, window ending when the character was flushed). The reference strip advances the stored segment that
+dit, window ending when the character was flushed). The reference band advances the stored segment that
 applies at that time, using its scheduled transition, level, half-period and dit estimate;
-the key lane uses the stored real edge times. Segments take effect at the accepted key edge, never retroactively.
+the key bars use the stored real edge times. Segments take effect at the accepted key edge, never retroactively.
 Mark-release records are captured before speed adaptation; the trace does not record every subsequent
 live-reference speed update between edges.
 
@@ -481,11 +484,12 @@ live-reference speed update between edges.
 | `OFFLINE_BLINK_US` | 1000000 | each on/off interval of the offline blue blink |
 | thresholds in code | 2 / 2.5 / 5 dits | dit-dah, end of character, end of word |
 | `PX_PER_DIT` | 6 | trace time scale |
-| `ROWS`, `TRACE_Y`, `KEY_Y/H`, `REF_Y/H` | 3, 40, 41/14, 57/4 | display geometry (keep `TRACE_Y` a multiple of 8) |
+| `ROWS`, `TRACE_Y`, `KEY_Y/H`, `REF_Y/H` | 4, 48, 49/13, 54/3 | display geometry (keep `TRACE_Y` a multiple of 8) |
 | `setBrightness` | 40 | RGB LED brightness (0-255) |
 | `KEY_DOWN_PIN` | 12 | accepted key-down scope output; `-1` disables it |
 | `DIT_TRAIN_PIN` | 11 | dit-train reference scope output; `-1` disables it |
 | `DISPLAY_FONT`, `CHAR_W`, `ROW_H` | 6x10, 6, 10 | text geometry; change together |
+| `STATUS_FONT`, `STATUS_H` | 5x8, 8 | status font and row height |
 
 ---
 

@@ -424,18 +424,20 @@ void scoreEdge(unsigned long t) {
 
 // ---- display ----
 // 128x64 SH1106, full buffer. Layout (pages are 8 px tall):
-//   y  0..9    status row
-//   y 10..39   three text rows         (status + text cover pages 0..4)
-//   y 40..63   trace = pages 5..7      (redrawn after each decoded character)
+//   y  0..7    status row
+//   y  8..47   four text rows          (status + text cover pages 0..5)
+//   y 48..63   trace = pages 6..7      (redrawn after each decoded character)
 // Drawing only fills the buffer and marks pages dirty. serviceDisplay() sends ONE
 // page per call on core 0; I2C never blocks core 1's key polling.
-// Invariant: the text area (pages 0..4) and the trace (pages 5..7) never share a
+// Invariant: the text area (pages 0..5) and the trace (pages 6..7) never share a
 // page, so redrawing one never forces a resend of the other (TRACE_Y is a multiple of 8).
 #define DISPLAY_FONT u8g2_font_6x10_tf
+#define STATUS_FONT u8g2_font_5x8_tf
 const int CHAR_W = 6, ROW_H = 10;  // font cell; change together with DISPLAY_FONT
 const int COLS = 128 / CHAR_W;     // 21 characters per text row
-const int ROWS = 3;                // text rows below the status row
-const int TRACE_Y = 40;            // first pixel row of the trace area (a multiple of 8)
+const int STATUS_H = 8;
+const int ROWS = 4;                // text rows below the status row
+const int TRACE_Y = 48;            // first pixel row of the trace area (a multiple of 8)
 
 char lines[ROWS][COLS + 1];        // text shown on the OLED (+1 for the terminating 0)
 int curLine = 0, col = 0;          // cursor: current text row and column
@@ -448,8 +450,8 @@ void markPages(int y0, int y1) {
   }
 }
 
-void markRows(int firstRow, int lastRow) {          // display rows, 0 = status row
-  markPages(firstRow * ROW_H, lastRow * ROW_H + ROW_H - 1);
+void markRows(int firstRow, int lastRow) {          // 0-based text rows
+  markPages(STATUS_H + firstRow * ROW_H, STATUS_H + (lastRow + 1) * ROW_H - 1);
 }
 
 // Send the lowest dirty page (128 bytes, ~3 ms at 400 kHz). updateDisplayArea() takes
@@ -473,15 +475,18 @@ void drawStatus() {
   int q = (int)(100 * (1.0f - qualityT(displayPhaseErrorDits)) + 0.5f);
   snprintf(buf, sizeof buf, "%s %2d WPM  Q %3d%%", (usbEpoch & 1) ? "CW" : "OFF",
            (int)(1200000.0 / displayDitUs + 0.5), q);
-  u8g2.setDrawColor(0); u8g2.drawBox(0, 0, 128, ROW_H); u8g2.setDrawColor(1);
+  u8g2.setDrawColor(0); u8g2.drawBox(0, 0, 128, STATUS_H); u8g2.setDrawColor(1);
+  u8g2.setFont(STATUS_FONT);
   u8g2.drawStr(0, 0, buf);
-  markRows(0, 0);
+  u8g2.setFont(DISPLAY_FONT);
+  markPages(0, STATUS_H - 1);
 }
 
-// Redraw text row i (0-based; display row i+1, because row 0 is the status row).
+// Redraw text row i (0-based).
 void drawRow(int i) {
-  u8g2.setDrawColor(0); u8g2.drawBox(0, (i + 1) * ROW_H, 128, ROW_H); u8g2.setDrawColor(1);
-  u8g2.drawStr(0, (i + 1) * ROW_H, lines[i]);
+  int y = STATUS_H + i * ROW_H;
+  u8g2.setDrawColor(0); u8g2.drawBox(0, y, 128, ROW_H); u8g2.setDrawColor(1);
+  u8g2.drawStr(0, y, lines[i]);
 }
 
 // Move to the next text row; when the bottom is reached, scroll everything up.
@@ -554,39 +559,35 @@ void showText(const char* s) {
     for (int i = 0; i < ROWS; i++) {
       drawRow(i);
     }
-    markRows(1, ROWS);
+    markRows(0, ROWS - 1);
   } else {
     for (int i = from; i <= curLine; i++) {
       drawRow(i);
     }
-    markRows(from + 1, curLine + 1);
+    markRows(from, curLine);
   }
 }
 
 // ---- trace: the key and dit-train reference over the last ~21 dits ----
-// Upper lane (tall)  = the key:       a bar wherever it really was down.
-// Lower strip (thin) = the reference: a bar wherever the key should be down.
-// Keyed perfectly, every key bar sits exactly above reference bars (a dit above one bar,
-// a dah above bar-gap-bar); early, late, short or long elements show as misalignment.
-// Layout inside the 24 px trace area (y 40..63): key bars y 41..54, key baseline y 55,
-// reference bars y 57..60, reference baseline y 61.
+// Solid bars show the key. A contrasting band shows reference-high intervals:
+// dark inside a key bar, lit outside it. A dah contains two bands, a dit one.
+// Key bars occupy y 49..61, the reference band y 54..56, and the baseline y 63.
 const int PX_PER_DIT = 6;          // horizontal scale: 128 px = ~21 dits at any speed
-const int KEY_Y = 41, KEY_H = 14;  // key bars; baseline just below
-const int REF_Y = 57, REF_H = 4;   // reference strip; baseline just below
+const int KEY_Y = 49, KEY_H = 13;
+const int REF_Y = 54, REF_H = 3;
 
 // Draw the trace into the frame buffer (and mark its pages dirty). The picture is a
 // window of 128 px ending at time tEnd. For every pixel column the corresponding time
 // is looked up in the edge history:
-//   - reference lane: advance the latest edge's scheduled wave;
+//   - reference band: advance the latest edge's scheduled wave;
 //     segments older than PAUSE_DITS are blank
-//   - key lane: the key is down if the latest edge before T was a down edge
+//   - key bars: the key is down if the latest edge before T was a down edge
 // ri/ki only move forward because T increases with x.
 void renderTrace(unsigned long tEnd) {            // tEnd = right edge of the picture
   u8g2.setDrawColor(0);
   u8g2.drawBox(0, TRACE_Y, 128, 64 - TRACE_Y);
   u8g2.setDrawColor(1);
-  u8g2.drawHLine(0, REF_Y + REF_H, 128);
-  u8g2.drawHLine(0, KEY_Y + KEY_H, 128);
+  u8g2.drawHLine(0, 63, 128);
 
   if (displayEdgeCount > 0) {
     float pxDur = displayDitUs / PX_PER_DIT;        // us per pixel
@@ -601,6 +602,10 @@ void renderTrace(unsigned long tEnd) {            // tEnd = right edge of the pi
         ki++;
       }
 
+      bool keyDown = ki >= 0 && displayEdges[ki].down;
+      if (keyDown) {
+        u8g2.drawVLine(x, KEY_Y, KEY_H);
+      }
       if (ri >= 0) {
         const Edge& r = displayEdges[ri];
         float dt = (float)(long)(T - r.t);
@@ -610,12 +615,11 @@ void renderTrace(unsigned long tEnd) {            // tEnd = right edge of the pi
           unsigned long period = r.referencePeriodUs;
           advanceReference(T, next, high, period, r.ditUs);
           if (high) {
+            u8g2.setDrawColor(keyDown ? 0 : 1);
             u8g2.drawVLine(x, REF_Y, REF_H);
+            u8g2.setDrawColor(1);
           }
         }
-      }
-      if (ki >= 0 && displayEdges[ki].down) {
-        u8g2.drawVLine(x, KEY_Y, KEY_H);
       }
     }
   }
