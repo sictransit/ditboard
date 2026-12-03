@@ -36,7 +36,7 @@ std::vector<char> timingOutput;
 #define INPUT_PULLUP 2
 #define OUTPUT 1
 #define U8G2_R0 0
-#define NEO_GRB 0
+#define NEO_RGB 0
 #define NEO_KHZ800 0
 #define u8g2_font_6x10_tf 0
 #define KEY_UP_ARROW 0xDA
@@ -257,7 +257,7 @@ void resetFixture() {
   referenceWrites = 0;
   referenceTransitions.clear();
   referenceWaveActive = referenceWaveHigh = referenceOutputHigh = false;
-  referenceCorrectionUs = 0;
+  referencePeriodUs = 80000;
   timingOutput.clear();
   consecutiveOfflineVs = 0;
   keyboardEpoch = 0;
@@ -326,6 +326,15 @@ void keyCharacter(const char* pattern, unsigned long unit) {
 }
 
 void testSpeed() {
+  for (unsigned long dot : {40000UL, 72000UL}) {
+    resetFixture();
+    for (int i = 0; i < 160; i++) {
+      adaptSpeed(i % 4 == 3 ? (dot == 72000 ? 258000 : 3 * dot) : dot);
+    }
+    float expected = dot == 72000 ? (3 * 72000 + 258000.0f / 3) / 4 : dot;
+    assert(fabsf(ditUs - expected) < 100);
+  }
+
   resetFixture();
   feedSpeed(120000, 23);
   assert(ditUs == 80000); // three confirmations must use fresh windows
@@ -414,7 +423,7 @@ void testCoreIsolationAndSnapshots() {
   }
 
   resetOnlineFixture();
-  edges[0] = {123456, 203456, 80000, true, true, 0};
+  edges[0] = {123456, 203456, 80000, true, true, 80000};
   edgeCount = 1;
   edgeHead = 1;
   postOutput("A", false, true, true);
@@ -883,7 +892,6 @@ void testOfflineBlink() {
   // Keying/poor quality cannot replace the blue indicator while offline.
   phaseError = 1;
   referenceActive = true;
-  referenceAnchorUs = testTime;
   anchorDown = true;
   updatePixel(testTime, true);
   assert(pixelRgb == 255);
@@ -1439,7 +1447,6 @@ void testReferenceOutput() {
   resetFixture();
   referenceActive = true;
   anchorDown = true;
-  referenceAnchorUs = testTime;
   ditUs = 80000.5f;
   updatePixel(testTime, false);
   assert(referenceOutput);
@@ -1461,10 +1468,10 @@ void testReferenceOutput() {
   resetFixture();
   referenceActive = true;
   anchorDown = true;
-  referenceAnchorUs = ~0UL - 40000;
-  updatePixel(referenceAnchorUs, false);
+  testTime = ~0UL - 40000;
+  updatePixel(testTime, false);
   assert(referenceOutput);
-  updatePixel(referenceAnchorUs + 80000, false);
+  updatePixel(testTime + 80000, false);
   assert(!referenceOutput);
 
   startPaddles();
@@ -1503,28 +1510,28 @@ void testReferencePhaseContinuity() {
       poll(256000, HIGH);
       assert(!referenceOutput);
       poll(270000, LOW);
-      assert(!referenceOutput && referenceNextUs == start + 336000);
+      assert(!referenceOutput && referenceNextUs == start + 320000);
       poll(276000, LOW);
       assert(!referenceOutput);
-      poll(335999, LOW);
+      poll(319999, LOW);
       assert(!referenceOutput);
-      poll(336000, LOW);
+      poll(320000, LOW);
       assert(referenceOutput);
-      poll(435999, LOW);
+      poll(399999, LOW);
       assert(referenceOutput);
-      poll(436000, LOW);
+      poll(400000, LOW);
       assert(!referenceOutput);
 
       // Reconstruct the same future wave from the immutable OLED snapshot.
       const Edge& edge = edges[edgeIdx(edgeCount - 1)];
       unsigned long next = edge.referenceNextUs;
       bool high = edge.referenceHigh;
-      float correction = edge.referenceCorrectionUs;
-      advanceReference(start + 276000, next, high, correction, edge.ditUs);
+      unsigned long period = edge.referencePeriodUs;
+      advanceReference(start + 276000, next, high, period, edge.ditUs);
       assert(!high);
-      advanceReference(start + 336000, next, high, correction, edge.ditUs);
+      advanceReference(start + 320000, next, high, period, edge.ditUs);
       assert(high);
-      advanceReference(start + 436000, next, high, correction, edge.ditUs);
+      advanceReference(start + 400000, next, high, period, edge.ditUs);
       assert(!high);
 
       displayEdgeCount = edgeCount;
@@ -1556,28 +1563,95 @@ void testReferencePhaseContinuity() {
   assert(referenceTransitions.size() >= 8);
   for (size_t i = 1; i < referenceTransitions.size(); i++) {
     unsigned long width = referenceTransitions[i].first - referenceTransitions[i - 1].first;
-    assert(width >= 60000 && width <= 100000);
+    assert(width == 80000);
   }
 
   testTime = lastEdgeUs + (unsigned long)(PAUSE_DITS * ditUs) + 1;
   loop1();
-  assert(!referenceActive && !referenceWaveHigh && referenceCorrectionUs == 0);
+  assert(!referenceActive && !referenceWaveHigh);
   testTime += 80000;
   testKey = LOW;
   loop1();
   assert(referenceWaveHigh && referenceNextUs == testTime + 80000);
+}
 
-  for (float correction : {-240000.0f, 240000.0f}) {
-    unsigned long next = 80000;
-    bool high = true;
-    advanceReference(80000, next, high, correction, 80000);
-    assert(!high && next >= 140000 && next <= 180000);
-    unsigned long previous = next;
-    advanceReference(next, next, high, correction, 80000);
-    assert(high && next - previous >= 60000 && next - previous <= 100000);
-    advanceReference(2000000, next, high, correction, 80000);
-    assert(next > 2000000 && correction == 0);
+void testReferenceQuality() {
+  for (unsigned long start : {1000000UL, ~0UL - 100000UL}) {
+    for (bool down : {false, true}) {
+      for (long offset : {-32000L, -8000L, 0L, 8000L, 32000L}) {
+        resetOnlineFixture();
+        testTime = start;
+        referenceActive = true;
+        updatePixel(testTime, false);
+        anchorDown = down;
+        testTime = start + (down ? 160000 : 80000) + offset;
+        scoreEdge(testTime);
+        float expectedError = 0.8f * Q_GOOD + 0.2f * fabsf((float)offset / 80000);
+        assert(fabsf(phaseError - expectedError) < 0.00001f);
+        assert((referenceNextUs - start) % 80000 == 0);
+        assert(pixelOn == referenceOutput);
+      }
+    }
   }
+
+  for (bool good : {false, true}) {
+    resetOnlineFixture();
+    referenceActive = true;
+    updatePixel(testTime, false);
+    testTime += 160000;
+    phaseError = good ? Q_GOOD : Q_BAD;
+    anchorDown = good; // Rising edge matches key-down, not key-up.
+    scoreEdge(testTime);
+    assert(pixelOn && pixelRgb == (good ? 0x00ff00 : 0xff0000));
+    postOutput("A", false, false, false);
+    drainOutput();
+    assert(displayPhaseErrorDits == phaseError);
+    assert(qualityT(displayPhaseErrorDits) == (good ? 0 : 1));
+    assert(std::find_if(displayText.begin(), displayText.end(), [&](const auto& text) {
+      return text.first == 0 &&
+             text.second.find(good ? "Q 100%" : "Q   0%") != std::string::npos;
+    }) != displayText.end());
+  }
+
+  resetOnlineFixture();
+  referenceActive = true;
+  updatePixel(testTime, false);
+  unsigned long scheduled = referenceNextUs;
+  ditUs = 40000;
+  testTime = scheduled - 8000;
+  anchorDown = false;
+  scoreEdge(testTime);
+  assert(referenceNextUs == scheduled && referencePeriodUs == 80000);
+  assert(fabsf(phaseError - Q_GOOD) < 0.00001f);
+  testTime = scheduled;
+  scoreEdge(testTime);
+  assert(referenceNextUs == scheduled + 40000 && referencePeriodUs == 40000);
+  assert(fabsf(phaseError - 0.8f * Q_GOOD) < 0.00001f);
+}
+
+void testRepeatedVAcquisition() {
+  resetOnlineFixture();
+  auto pollFor = [&](unsigned long duration, bool key) {
+    for (unsigned long elapsed = 0; elapsed < duration; elapsed += 1000) {
+      testCore = 1;
+      testKey = key;
+      testTime += 1000;
+      loop1();
+      testCore = 0;
+      hidReady = true;
+      loop();
+    }
+  };
+  for (int v = 0; v < 40; v++) {
+    for (int mark = 0; mark < 4; mark++) {
+      pollFor(mark == 3 ? 258000 : 72000, LOW);
+      pollFor(mark == 3 ? 216000 : 72000, HIGH);
+    }
+  }
+  assert(!paddleMode && speedConfirm == SPEED_CONFIRM);
+  assert(fabsf(ditUs - 75500) < 100);
+  assert(fabsf(displayDitUs - ditUs) < 100);
+  assert(outputDropped.load() == 0);
 }
 
 int main() {
@@ -1622,6 +1696,8 @@ int main() {
   testKeyDownOutput();
   testReferenceOutput();
   testReferencePhaseContinuity();
+  testReferenceQuality();
+  testRepeatedVAcquisition();
   testSpeed();
   testCoreIsolationAndSnapshots();
   testUsbRouting();

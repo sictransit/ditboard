@@ -12,7 +12,7 @@ struct Edge {
   float ditUs;                     // dit estimate recorded at this edge, before adaptation
   bool down;                       // true = key-down edge
   bool referenceHigh;              // reference level at t
-  float referenceCorrectionUs;    // phase correction slewed into future half-periods
+  unsigned long referencePeriodUs; // scheduled half-period, retained across speed updates
 };
 const int EDGE_N = 32;             // more than the ~21 edges in the 21-dit trace window
 

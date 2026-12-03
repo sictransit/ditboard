@@ -361,7 +361,9 @@ use WS2812 decoding or an optical sensor to measure actual LED behaviour.
 #### Confidence-based speed adaptation
 
 The last eight raw mark lengths are fitted independently of the decoder's current dit/dah classification.
-Each mark supplies a trial dit length, either directly (dit) or divided by three (dah). At least seven normalized
+Each mark supplies a trial dit length, either directly (dit) or divided by three (dah). Trials are first centred
+using normalized marks within 30%, so the trial can lie between the dit and dah clusters rather than at one
+cluster's edge. The final acceptance tolerance remains 15%. At least seven normalized
 marks must match a trial within 15%, with at least two matching dits and two matching dahs.
 The fit with most matches wins, breaking ties by lowest total relative error; its mean normalized
 inlier duration becomes the candidate. A candidate must remain within 10% across three
@@ -393,32 +395,30 @@ edges:       D0  U1  D2          U5              D = down edge, U = up edge
 ```
 
 In ideal timing, marks are 1 or 3 ticks and gaps are 1, 3 or 7 ticks (all odd), so expected down edges
-fall on even ticks and expected up edges on odd ticks. For straight keys the firmware classifies the mark or gap first,
-then compares the edge with that class's expected time; it does not search arbitrary nearby ticks.
+fall on even ticks and expected up edges on odd ticks.
 
 **Scoring an edge** (`scoreEdge`):
 
-1. expected time = anchor + ticks × dit (ticks = 1 or 3 for a mark; 1, 3 or 7 for a gap, classified by the
-   2-dit / 5-dit thresholds)
-2. phase error `e` = (actual − expected) / dit, clipped to ±1 dit (+ = late)
+1. expected time = nearest matching-polarity transition of the actual running reference
+   (a rising transition for key-down, falling for key-up)
+2. phase error `e` = (actual − expected) / scheduled half-period, clipped to ±1 dit (+ = late)
 3. quality `qErr` = running average of |e| (0.8 old + 0.2 new)
-4. **phase loop:** the anchor moves by `PHASE_GAIN` (25 %) of the clipped error, at most 0.25 dit per edge
 
-At 25 % the reference tracks slow drift and speed changes, while rushing, dragging and uneven spacing
-remain visible as phase error. Larger errors have bounded corrections.
+The reference does not chase key edges or apply phase corrections. It is a steady clock, started by the
+first key-down after a pause. Accepted speed changes affect only newly scheduled half-periods;
+the next scheduled transition is never moved. GP11, the online RGB LED, quality scoring and OLED
+reference snapshots use this same clock.
 
-The running wave keeps its next scheduled transition when an edge changes the phase target. Corrections
-are applied to subsequent half-periods, limited to ±25 % of a dit per half-period. This prevents a phase
-adjustment from undoing an already emitted transition and creating a short pulse. Speed changes likewise
-take effect after the scheduled transition. GP11, the online RGB LED and the OLED reference snapshots
-use this same continuous wave; quality scoring still compares edges against the classified timing target.
+Drifting ahead or behind lowers Q until timing aligns again or a pause resets the phase. Q measures
+phase alignment, not whether an element or gap had the right number of dits: errors of a whole reference
+period (two dits) are indistinguishable. Speed acquisition is independent of Q, and may initially score poorly.
 
 In paddle mode, generated marks and automatic one-dit gaps are not scored as operator errors.
-The reference re-anchors on generated edges; manually timed character and word gaps are still scored,
+Generated edges do not re-anchor the reference; manually timed character and word gaps are still scored,
 so Q can fall for uneven spacing even though generated mark lengths are ideal.
 
-The first key-down after a pause longer than `PAUSE_DITS` (10 dits) **locks** the phase: the anchor is set to that
-edge and nothing is scored for it.
+The first key-down after a pause longer than `PAUSE_DITS` (10 dits) **locks** the phase to that edge,
+and nothing is scored for it.
 
 **Quality display:** `qErr` ≤ 0.10 dit is "good" (green, Q 100 %), ≥ 0.40 dit is "bad" (red, Q 0 %), linear in
 between.
@@ -437,7 +437,8 @@ but continues its independent blue blink offline.
 NeoPixel output runs on core 1. The installed library uses RP2040 PIO and briefly masks that core's
 interrupts while feeding it; `show()` can also wait for the LED's latch interval. Calls are avoided unless
 the on/off state changes or the colour needs refreshing. These costs are library-dependent and unmeasured.
-The brightness is capped at 40 of 255. If red and green look swapped, change `NEO_GRB` to `NEO_RGB`.
+The brightness is capped at 40 of 255. The tested board uses `NEO_RGB` byte order.
+If another board has red and green swapped, change `NEO_RGB` to `NEO_GRB`.
 
 TP2 (GP11) outputs the same reference independently of the RGB LED and online state. It goes HIGH on the
 reference's key-down half, LOW on the key-up half, and remains LOW before the first key-down and after
@@ -455,7 +456,7 @@ The display is driven in **full-buffer** mode, but sent in pieces:
 
 Trace rendering (`renderTrace`) walks the 128 pixel columns left to right. Each column maps to a time (6 px per
 dit, window ending when the character was flushed). The reference strip advances the stored segment that
-applies at that time, using its scheduled transition, level, pending phase correction and dit estimate;
+applies at that time, using its scheduled transition, level, half-period and dit estimate;
 the key lane uses the stored real edge times. Segments take effect at the accepted key edge, never retroactively.
 Mark-release records are captured before speed adaptation; the trace does not record every subsequent
 live-reference speed update between edges.
@@ -468,7 +469,6 @@ live-reference speed update between edges.
 |---|---|---|
 | `TONE_HZ` | 600 | sidetone pitch |
 | `DEBOUNCE_US` | 3000 | straight-key edge lockout / paddle contact stability time; raise for bouncy keys |
-| `PHASE_GAIN` | 0.25 | how far the reference follows each edge (0 rigid … 1 full) |
 | `Q_GOOD` / `Q_BAD` | 0.10 / 0.40 | phase error (dits) mapped to green / red |
 | `PAUSE_DITS` | 10 | idle time after which the reference stops and re-locks |
 | `dit` start value | 80000 µs | initial speed assumption (15 WPM) |
@@ -534,7 +534,7 @@ live-reference speed update between edges.
 | Stray `E` / `I` characters | raise `DEBOUNCE_US` to ~5000 |
 | No sidetone | transistor pinout, buzzer polarity and diode direction, 5 V wire, R3/R2 values |
 | Buzzer always on or warm | GP15 not idling LOW (see §6), Q1 pinout wrong |
-| RGB LED red and green swapped | change `NEO_GRB` to `NEO_RGB` |
+| RGB LED red and green swapped | change `NEO_RGB` to `NEO_GRB` for that board |
 | RGB LED too bright or hidden | brightness constant and LED visibility |
 | First characters wrong at the start | speed estimate has not adapted yet (starts at 15 WPM) |
 | Speed does not follow repeated dits/dahs | send mixed marks consistently; acquisition needs at least 24 marks |
@@ -553,7 +553,7 @@ They also cover paddle startup detection, held and squeezed contacts, element me
 spacing scores, command expiry at word gaps, in-progress selectors, rearming and timer wrap,
 boot-offline behavior, VVV reset rules, SK precedence, exact blue blink intervals,
 pending-key release and session invalidation during queue overflow or rapid reactivation.
-Reference tests reproduce the scope's short-pulse sequence, check bounded phase slewing across timer wrap,
+Reference tests reproduce the scope's short-pulse sequence, check steady half-periods across timer wrap,
 and verify that GP11, the online RGB LED and OLED reference snapshots agree.
 Mocks do not validate physical timing, SDK queue contention or host USB enumeration.
 
@@ -570,7 +570,7 @@ when not keying. Rebuild without the define for normal use.
 ## 12. Next steps
 
 - **Interrupt-driven edge timestamps** if measured local polling jitter needs further improvement.
-- **Tuning on the real hardware:** `PHASE_GAIN`, `Q_GOOD`, `Q_BAD`, `DEBOUNCE_US`, and the readability of the compact
+- **Tuning on the real hardware:** `Q_GOOD`, `Q_BAD`, `DEBOUNCE_US`, and the readability of the compact
   trace.
 - **Optional:** markers at each real edge showing how early or late it was; a metronome-style audible beat; a larger
   font (fewer columns and rows); persistent settings.

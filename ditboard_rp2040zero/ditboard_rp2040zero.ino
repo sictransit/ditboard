@@ -15,7 +15,7 @@
  * precede custom types, so free-function signatures use primitive types where needed.
  */
 
- //#define SCREENSHOT_DUMP
+#define SCREENSHOT_DUMP
 
 #include <Arduino.h>
 #include <Wire.h>
@@ -58,7 +58,7 @@ const unsigned long DEBOUNCE_US = 3000;       // lockout after an accepted edge 
 const uint8_t* const KEYBOARD_LAYOUT = KeyboardLayout_sv_SE; // match the host; use KeyboardLayout_en_US for US
 const char* const FIRMWARE_VERSION = "0.1.0";
 
-Adafruit_NeoPixel pixel(1, PIXEL_PIN, NEO_GRB + NEO_KHZ800);   // one pixel (if red and green look swapped: NEO_RGB)
+Adafruit_NeoPixel pixel(1, PIXEL_PIN, NEO_RGB + NEO_KHZ800);
 
 // Scope marker for accepted/generated marks, independent of command acknowledgement tones.
 // An external LED with a series resistor can use the same output.
@@ -115,6 +115,21 @@ bool fitSpeedWindow(float& candidate) {
   for (int i = 0; i < SPEED_WINDOW; i++) {
     for (int ticks = 1; ticks <= 3; ticks += 2) {
       float trial = (float)speedMarks[i] / ticks;
+      if (trial < SPEED_MIN_DIT || trial > SPEED_MAX_DIT) {
+        continue;
+      }
+      // Centre the trial between the dit/dah clusters before checking inliers.
+      // A raw mark at one edge of the tolerance band need not fit the other edge.
+      float normalizedSum = 0;
+      int normalizedCount = 0;
+      for (int j = 0; j < SPEED_WINDOW; j++) {
+        float normalized = (float)speedMarks[j] / (speedMarks[j] > 2 * trial ? 3 : 1);
+        if (fabsf(normalized - trial) <= 2 * SPEED_TOLERANCE * trial) {
+          normalizedSum += normalized;
+          normalizedCount++;
+        }
+      }
+      trial = normalizedSum / normalizedCount;
       if (trial < SPEED_MIN_DIT || trial > SPEED_MAX_DIT) {
         continue;
       }
@@ -206,22 +221,18 @@ void adaptSpeed(unsigned long mark) {
 // are always an odd number of ticks apart, and key-down edges land on even ticks,
 // key-up edges on odd ticks.
 //
-// The scoring target is anchored to the previous edge and is nudged only part of the way
-// (PHASE_GAIN) towards each new edge, so keying that wanders against the beat shows
-// up as phase error. The wave slews future half-periods without changing its next
-// scheduled transition. Speed follows only confident mark evidence.
-// The first key-down after a long pause locks the phase.
+// The first key-down after a long pause locks the phase. Key edges do not move
+// the reference; accepted speed changes affect newly scheduled half-periods only.
+// Quality measures edge alignment with this same running wave.
 //
 // Online, the NeoPixel blinks in beat with this reference: lit while the wave is negative
 // (when the key should be down), dark while it is positive. Its colour shows the
 // keying quality. It switches off PAUSE_DITS dits after you stop keying.
 // Offline, the same LED instead blinks blue independently of reference/quality state.
-const float PHASE_GAIN = 0.25f;    // how far the reference follows each edge: 0 = rigid, 1 = follows fully
 const float Q_GOOD = 0.10f;        // smoothed phase error (in dits) at or below: green / Q 100 %
 const float Q_BAD  = 0.40f;        // at or above: red / Q 0 %
 const float PAUSE_DITS = 10;       // idle: reference stops, online pixel off, next key-down relocks
-unsigned long referenceAnchorUs = 0;         // reference time of the latest edge (us), already nudged
-bool anchorDown = false;           // true if the anchor tick is a key-down (wave going negative)
+bool anchorDown = false;           // true for a key-down edge, false for a key-up edge
 bool haveAnchor = false;           // the reference has been locked at least once
 bool referenceActive = false;      // reference running; drives the LED only online
 float phaseError = Q_GOOD;         // smoothed |phase error| in dits (EMA 0.8/0.2)
@@ -257,41 +268,32 @@ void pixelShow(bool blue) {
 bool referenceWaveActive = false, referenceWaveHigh = false;
 bool referenceOutputHigh = false;
 unsigned long referenceNextUs = 0;
-float referenceCorrectionUs = 0;
+unsigned long referencePeriodUs = 80000;
 
-// Keep the already scheduled edge. Slew later half-periods by at most 25%, so a
-// phase correction cannot undo an emitted edge or introduce a runt pulse.
+// Preserve the scheduled edge, even when speed changes. Skip missed transitions
+// arithmetically rather than delaying key polling to replay them.
 void advanceReference(unsigned long now, unsigned long& next, bool& high,
-                      float& correction, float unitUs) {
+                      unsigned long& period, float unitUs) {
   if ((long)(now - next) < 0) {
     return;
   }
-  while (correction != 0 && (long)(now - next) >= 0) {
+  period = (unsigned long)ceilf(unitUs);
+  unsigned long steps = (now - next) / period + 1;
+  if (steps & 1) {
     high = !high;
-    float limit = 0.25f * unitUs;
-    float applied = constrain(correction, -limit, limit);
-    correction -= applied;
-    next += (unsigned long)ceilf(unitUs + applied);
   }
-  if ((long)(now - next) >= 0) {
-    unsigned long period = (unsigned long)ceilf(unitUs);
-    unsigned long steps = (now - next) / period + 1;
-    if (steps & 1) {
-      high = !high;
-    }
-    next += steps * period;
-  }
+  next += steps * period;
 }
 
 void updateReferenceOutput(unsigned long now) {
   if (!referenceActive) {
     referenceWaveActive = referenceWaveHigh = false;
-    referenceCorrectionUs = 0;
   } else if (!referenceWaveActive) {
     referenceWaveActive = referenceWaveHigh = true;
-    referenceNextUs = now + (unsigned long)ceilf(ditUs);
+    referencePeriodUs = (unsigned long)ceilf(ditUs);
+    referenceNextUs = now + referencePeriodUs;
   } else {
-    advanceReference(now, referenceNextUs, referenceWaveHigh, referenceCorrectionUs, ditUs);
+    advanceReference(now, referenceNextUs, referenceWaveHigh, referencePeriodUs, ditUs);
   }
   if (referenceWaveHigh != referenceOutputHigh) {
     if (DIT_TRAIN_PIN >= 0) {
@@ -299,11 +301,6 @@ void updateReferenceOutput(unsigned long now) {
     }
     referenceOutputHigh = referenceWaveHigh;
   }
-}
-
-void adjustReference(unsigned long now, float correction) {
-  updateReferenceOutput(now);
-  referenceCorrectionUs += correction;
 }
 
 // Avoid redundant show() calls: the library can wait for the latch interval and
@@ -360,11 +357,11 @@ void setKeyboardOnline(bool online) {
 Edge edges[EDGE_N];
 int edgeHead = 0, edgeCount = 0;   // next write slot / number of valid records
 
-// Record an edge after updating the anchor, dit and parity.
+// Record the key edge and the running reference without changing its phase.
 void pushEdge(unsigned long t) {
   updateReferenceOutput(t);
   edges[edgeHead] = { t, referenceNextUs, ditUs, anchorDown,
-                      referenceWaveHigh, referenceCorrectionUs };
+                      referenceWaveHigh, referencePeriodUs };
   edgeHead = (edgeHead + 1) % EDGE_N;
   if (edgeCount < EDGE_N) {
     edgeCount++;
@@ -410,27 +407,17 @@ bool postOutput(const char* text, bool command, bool trace, bool usb) {
   return true;
 }
 
-// Classify the gap before a key press as 1 (inside a character), 3 (between
-// characters) or 7 (between words) ticks. The thresholds are the midpoints.
-int gapTicks(unsigned long g) {    // classify a gap as 1, 3 or 7 ticks
-  return (g < 2 * ditUs) ? 1 : (g < 5 * ditUs) ? 3 : 7;
-}
-
-// Score an edge at time t that is expected 'ticks' dits after the previous edge:
-//   1. expected time = anchor + ticks * dit
-//   2. phase error e = (t - expected) / dit, clipped to +-1 dit
-//   3. quality: phaseError is an exponential moving average of |e|
-//   4. phase loop: move the anchor by PHASE_GAIN of the clipped error
-//   5. record the edge for the trace and refresh the appropriate LED state
-// Call before adapting ditUs, so the edge is judged against the speed that applied to it.
-void scoreEdge(unsigned long t, int ticks) {
-  unsigned long tick = referenceAnchorUs + (unsigned long)(long)(ticks * ditUs);   // expected time
-  float e = (float)(long)(t - tick) / ditUs;                              // phase error in dits, + = late
+// The nearest matching-polarity transition is the previous edge when the wave
+// already has this level, otherwise the next edge. Use its actual scheduled period.
+void scoreEdge(unsigned long t) {
+  updateReferenceOutput(t);
+  unsigned long tick = referenceNextUs;
+  if (anchorDown == referenceWaveHigh) {
+    tick -= referencePeriodUs;
+  }
+  float e = (float)(long)(t - tick) / referencePeriodUs;
   e = constrain(e, -1.0f, 1.0f);
   phaseError = 0.8f * phaseError + 0.2f * fabsf(e);
-  long correction = (long)(PHASE_GAIN * e * ditUs);
-  adjustReference(t, (float)correction);
-  referenceAnchorUs = tick + (unsigned long)correction;
   pushEdge(t);
   updatePixel(t, (keyboardEpoch & 1) != 0);
 }
@@ -590,7 +577,7 @@ const int REF_Y = 57, REF_H = 4;   // reference strip; baseline just below
 // Draw the trace into the frame buffer (and mark its pages dirty). The picture is a
 // window of 128 px ending at time tEnd. For every pixel column the corresponding time
 // is looked up in the edge history:
-//   - reference lane: advance the latest edge's scheduled wave and pending correction;
+//   - reference lane: advance the latest edge's scheduled wave;
 //     segments older than PAUSE_DITS are blank
 //   - key lane: the key is down if the latest edge before T was a down edge
 // ri/ki only move forward because T increases with x.
@@ -620,8 +607,8 @@ void renderTrace(unsigned long tEnd) {            // tEnd = right edge of the pi
         if (dt <= PAUSE_DITS * r.ditUs) {
           unsigned long next = r.referenceNextUs;
           bool high = r.referenceHigh;
-          float correction = r.referenceCorrectionUs;
-          advanceReference(T, next, high, correction, r.ditUs);
+          unsigned long period = r.referencePeriodUs;
+          advanceReference(T, next, high, period, r.ditUs);
           if (high) {
             u8g2.drawVLine(x, REF_Y, REF_H);
           }
@@ -1123,21 +1110,17 @@ void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
     resetSpeedEvidence();
   }
   if (!haveAnchor || gapUs > PAUSE_DITS * ditUs) {
-    referenceAnchorUs = nowUs;
     haveAnchor = true;
     referenceActive = true;
     referenceWaveActive = false;
-    referenceCorrectionUs = 0;
     edgeCount = 0;
     pushEdge(nowUs);
     updatePixel(nowUs, (keyboardEpoch & 1) != 0);
   } else if (paddleMode && automaticPaddleGap) {
-    adjustReference(nowUs, (float)(long)(nowUs - (referenceAnchorUs + (unsigned long)ditUs)));
-    referenceAnchorUs = nowUs;
     pushEdge(nowUs);
     updatePixel(nowUs, (keyboardEpoch & 1) != 0);
   } else {
-    scoreEdge(nowUs, gapTicks(gapUs));
+    scoreEdge(nowUs);
   }
 }
 
@@ -1148,13 +1131,10 @@ void handleKeyRelease(unsigned long nowUs, unsigned long markUs) {
   anchorDown = false;
   bool dah = paddleMode ? paddleDah : markUs > 2 * ditUs;
   if (paddleMode) {
-    unsigned long expected = referenceAnchorUs + (unsigned long)((dah ? 3 : 1) * ditUs);
-    adjustReference(nowUs, (float)(long)(nowUs - expected));
-    referenceAnchorUs = nowUs;
     pushEdge(nowUs);
     updatePixel(nowUs, (keyboardEpoch & 1) != 0);
   } else {
-    scoreEdge(nowUs, dah ? 3 : 1);
+    scoreEdge(nowUs);
   }
   if (symbolLength < 15) {
     morseSymbol[symbolLength++] = dah ? '-' : '.';
