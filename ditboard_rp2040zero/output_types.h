@@ -4,12 +4,15 @@
 
 // ---- edge history for the trace: where the key really went vs. the reference ----
 // One record per accepted edge; reference values are captured before mark-speed
-// adaptation. The trace evaluates these snapshots, not every live-reference update.
+// adaptation. The trace advances the scheduled wave from these snapshots, not
+// every live-reference update.
 struct Edge {
   unsigned long t;                 // accepted edge's polling timestamp (us)
-  unsigned long anchor;            // reference anchor after this edge (us)
+  unsigned long referenceNextUs;   // already scheduled transition, unaffected by this edge
   float ditUs;                     // dit estimate recorded at this edge, before adaptation
-  bool down;                       // true = key-down edge (reference starts "negative")
+  bool down;                       // true = key-down edge
+  bool referenceHigh;              // reference level at t
+  float referenceCorrectionUs;    // phase correction slewed into future half-periods
 };
 const int EDGE_N = 32;             // more than the ~21 edges in the 21-dit trace window
 

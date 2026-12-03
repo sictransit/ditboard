@@ -18,17 +18,7 @@ firmware are in this folder:
 - `ditboard_rp2040zero_schematic.png`: the circuit diagram
 
 The PNG schematic is the authoritative **as-built hardware reference**. Component references and
-as-built values below follow that drawing. The installed OLED is confirmed as a 128×64 SH1106,
-and the fitted 68 Ω buzzer resistor (R3) is rated ½ W.
-
-> **Status.** The hardware has been built and works (with R3 = 68 Ω). The decoding logic, the display
-> paging and the compact trace layout were syntax-checked against stub headers (including the Arduino IDE's
-> prototype hoisting) and exercised in a PC simulation (a perfectly keyed and a sloppily keyed "A"). The
-> compact 24-pixel trace layout, the timing constants (`PHASE_GAIN`, `Q_GOOD`, `Q_BAD`) and the real-world
-> timing have **not** been measured or tuned on the real hardware by the author of this document.
-> The dual-core firmware builds for the RP2040 Zero. Host regressions cover speed confidence,
-> random tapping, sustained speed changes, core ownership, queued snapshots, USB routing and offline controls;
-> physical timing and USB delivery still require testing on the board.
+as-built values below follow that drawing.
 
 ---
 
@@ -61,7 +51,9 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
 ## 2. What it does
 
 - **Sidetone:** 600 Hz on a magnetic buzzer while the key is down. GP12 exposes accepted key-down
-  status for an oscilloscope or an external LED with a series resistor (`LED_PIN`; no plain onboard LED).
+  status for an oscilloscope; an external LED with a series resistor is optional.
+- **Reference output:** GP11 exposes the dit-train wave for an oscilloscope. HIGH is the reference
+  key-down half; LOW is key-up or inactive. It works offline and online and stops after ten idle dits.
 - **Decoder:** dots and dashes → characters, printed on Serial (115200 baud) and on the OLED; typed over USB only online.
   Decoded letters remain uppercase locally, but USB sends the corresponding unshifted letter key. Host Caps Lock
   and modifiers determine the resulting case; using Shift on a separate keyboard depends on the host.
@@ -111,7 +103,7 @@ The status row begins with `OFF` while offline and `CW` while online. WPM and Q 
 ```
 +--------------------------+
 | CW 15 WPM  Q  87%        |  status row     (y 0..9)
-| CQ CQ DE SM5ABC          |  text row 1     (21 columns, y 10..19)
+| CQ CQ CQ DE SM5SYO       |  text row 1     (21 columns, y 10..19)
 | PSE K                    |  text row 2     (y 20..29)
 |                          |  text row 3     (y 30..39)
 |  ######....##########..  |  key lane       (y 41..54): where the key really was down
@@ -150,7 +142,8 @@ key should have been down*, and it leaves room for three text rows.
 | Buzzer drive | GP15 | `tone()` square wave into the transistor base |
 | OLED SDA / SCL | GP4 / GP5 | I²C0, the Arduino-Pico default pair |
 | Quality indicator | GP16 | the onboard WS2812; no wiring |
-| Accepted key-down output | GP12 | `LED_PIN`: HIGH = down, LOW = up; optional external LED with series resistor |
+| Accepted key-down output | GP12 (TP1) | `KEY_DOWN_PIN`: HIGH = down, LOW = up; optional external LED with series resistor |
+| Dit-train reference output | GP11 (TP2) | `DIT_TRAIN_PIN`: HIGH = reference down, LOW = up or inactive; scope ground to GND |
 | 3.3 V | 3V3 pad | OLED supply |
 | 5 V | 5V pad | buzzer supply (USB 5 V) |
 
@@ -317,12 +310,12 @@ A level change during the lockout is accepted later only if the new level is sti
 can be missed. Contact bounce lasting longer than the lockout can produce stray edges. If you see stray
 `E` or `I` characters, raise the constant to about 5 ms before adding hardware.
 
-#### Oscilloscope baseline
+#### Scope outputs
 
-GP12 is unused by the as-built circuit and now provides a 3.3 V logic output: HIGH for an accepted
+TP1 (GP12) provides a 3.3 V logic output: HIGH for an accepted
 straight-key mark or a generated paddle mark, LOW for key-up. It works online and offline and stays
 LOW during command acknowledgement tones. The output latch is set LOW before enabling the pin as
-an output at startup; before firmware initialization the pad is not driven. Set `LED_PIN` to `-1`
+an output at startup; before firmware initialization the pad is not driven. Set `KEY_DOWN_PIN` to `-1`
 to disable it, or choose another unused GPIO if GP12 is occupied in your build.
 
 The marker switches at the start of `handleKeyPress()` / `handleKeyRelease()`, before
@@ -335,25 +328,18 @@ For a four-channel capture, use:
 | Channel | Probe point | What to compare |
 |---|---|---|
 | CH1 | GP14, MCU side of R4/C3 | filtered key input; falling edge = contact closed |
-| CH2 | GP12 | accepted key state; rising edge = key-down |
+| CH2 | TP1 (GP12) | accepted key state; rising edge = key-down |
 | CH3 | GP16 | WS2812 data bursts at 800 kbit/s, not a simple LED-on waveform |
 | CH4 | GP15, MCU side of R3 | 600 Hz buzzer drive; includes command acknowledgement tones |
 
 Use high-impedance x10 probes and connect all probe grounds only to board GND / jack sleeve.
 Check earth-referenced scope and USB grounding first; do not connect a transmitter keying voltage
-to these GPIOs. Compare GP14 falling/rising edges with GP12 rising/falling edges, respectively,
+to these GPIOs. Compare GP14 falling/rising edges with TP1 (GP12) rising/falling edges, respectively,
 and measure delay and jitter across repeated presses and releases, both online and offline.
-In paddle mode GP12 shows generated marks, not paddle-contact duration.
+In paddle mode TP1 (GP12) shows generated marks, not paddle-contact duration.
 To inspect the input filter separately, move CH3 from GP16 to the jack tip before R4.
 GP16 bursts include colour refreshes, so burst occurrence alone does not indicate a light transition;
 use WS2812 decoding or an optical sensor to measure actual LED behaviour.
-
-**Measurement note (2026-11-30):** A straight-key `V` was captured with CH1 on GP12, CH2 at the
-jack tip and CH3 on GP14. No extra accepted edges were apparent at that time scale. On one zoomed
-key-down, cursors measured about 4.6 µs from the initial jack transition to the GP12 marker.
-The input traces showed brief ringing; its cause and the effect of the input capacitor were not
-isolated. These captures do not establish worst-case latency or bounce duration, especially on release.
-No debounce change was indicated by this observation and practical use.
 
 ### 9.3 Decoding
 
@@ -421,6 +407,12 @@ then compares the edge with that class's expected time; it does not search arbit
 At 25 % the reference tracks slow drift and speed changes, while rushing, dragging and uneven spacing
 remain visible as phase error. Larger errors have bounded corrections.
 
+The running wave keeps its next scheduled transition when an edge changes the phase target. Corrections
+are applied to subsequent half-periods, limited to ±25 % of a dit per half-period. This prevents a phase
+adjustment from undoing an already emitted transition and creating a short pulse. Speed changes likewise
+take effect after the scheduled transition. GP11, the online RGB LED and the OLED reference snapshots
+use this same continuous wave; quality scoring still compares edges against the classified timing target.
+
 In paddle mode, generated marks and automatic one-dit gaps are not scored as operator errors.
 The reference re-anchors on generated edges; manually timed character and word gaps are still scored,
 so Q can fall for uneven spacing even though generated mark lengths are ideal.
@@ -447,6 +439,11 @@ interrupts while feeding it; `show()` can also wait for the LED's latch interval
 the on/off state changes or the colour needs refreshing. These costs are library-dependent and unmeasured.
 The brightness is capped at 40 of 255. If red and green look swapped, change `NEO_GRB` to `NEO_RGB`.
 
+TP2 (GP11) outputs the same reference independently of the RGB LED and online state. It goes HIGH on the
+reference's key-down half, LOW on the key-up half, and remains LOW before the first key-down and after
+the reference stops. Scope it against TP1 (GP12) to compare the reference with accepted keying. Its transitions
+are polled on core 1, not hardware-timed; timing jitter and the overhead have not been measured on hardware.
+
 ### 9.6 The OLED
 
 The display is driven in **full-buffer** mode, but sent in pieces:
@@ -457,9 +454,9 @@ The display is driven in **full-buffer** mode, but sent in pieces:
 - The text area (pages 0..4) and the trace (pages 5..7) never share a page.
 
 Trace rendering (`renderTrace`) walks the 128 pixel columns left to right. Each column maps to a time (6 px per
-dit, window ending when the character was flushed). The reference strip is evaluated from the stored segment that
-applies at that time, with that segment's own dit and parity; the key lane from the stored real edge times. The
-picture uses the recorded edge times, reference anchors and dit estimates, including phase corrections.
+dit, window ending when the character was flushed). The reference strip advances the stored segment that
+applies at that time, using its scheduled transition, level, pending phase correction and dit estimate;
+the key lane uses the stored real edge times. Segments take effect at the accepted key edge, never retroactively.
 Mark-release records are captured before speed adaptation; the trace does not record every subsequent
 live-reference speed update between edges.
 
@@ -486,10 +483,9 @@ live-reference speed update between edges.
 | `PX_PER_DIT` | 6 | trace time scale |
 | `ROWS`, `TRACE_Y`, `KEY_Y/H`, `REF_Y/H` | 3, 40, 41/14, 57/4 | display geometry (keep `TRACE_Y` a multiple of 8) |
 | `setBrightness` | 40 | RGB LED brightness (0-255) |
-| `LED_PIN` | 12 | accepted key-down scope/LED output; `-1` disables it |
+| `KEY_DOWN_PIN` | 12 | accepted key-down scope output; `-1` disables it |
+| `DIT_TRAIN_PIN` | 11 | dit-train reference scope output; `-1` disables it |
 | `DISPLAY_FONT`, `CHAR_W`, `ROW_H` | 6x10, 6, 10 | text geometry; change together |
-
-The quality constants and `PHASE_GAIN` are first guesses.
 
 ---
 
@@ -557,6 +553,8 @@ They also cover paddle startup detection, held and squeezed contacts, element me
 spacing scores, command expiry at word gaps, in-progress selectors, rearming and timer wrap,
 boot-offline behavior, VVV reset rules, SK precedence, exact blue blink intervals,
 pending-key release and session invalidation during queue overflow or rapid reactivation.
+Reference tests reproduce the scope's short-pulse sequence, check bounded phase slewing across timer wrap,
+and verify that GP11, the online RGB LED and OLED reference snapshots agree.
 Mocks do not validate physical timing, SDK queue contention or host USB enumeration.
 
 ### OLED screenshots
