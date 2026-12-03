@@ -18,7 +18,7 @@ firmware are in this folder:
 - `ditboard_rp2040zero_schematic.png`: the circuit diagram
 
 The PNG schematic is the authoritative **as-built hardware reference**. Component references and
-as-built values below follow that drawing. 
+as-built values below follow that drawing.
 
 ---
 
@@ -310,9 +310,9 @@ A level change during the lockout is accepted later only if the new level is sti
 can be missed. Contact bounce lasting longer than the lockout can produce stray edges. If you see stray
 `E` or `I` characters, raise the constant to about 5 ms before adding hardware.
 
-#### Oscilloscope baseline
+#### Scope outputs
 
-GP12 is unused by the as-built circuit and now provides a 3.3 V logic output: HIGH for an accepted
+GP12 provides a 3.3 V logic output: HIGH for an accepted
 straight-key mark or a generated paddle mark, LOW for key-up. It works online and offline and stays
 LOW during command acknowledgement tones. The output latch is set LOW before enabling the pin as
 an output at startup; before firmware initialization the pad is not driven. Set `LED_PIN` to `-1`
@@ -340,13 +340,6 @@ In paddle mode GP12 shows generated marks, not paddle-contact duration.
 To inspect the input filter separately, move CH3 from GP16 to the jack tip before R4.
 GP16 bursts include colour refreshes, so burst occurrence alone does not indicate a light transition;
 use WS2812 decoding or an optical sensor to measure actual LED behaviour.
-
-**Measurement note (2026-11-30):** A straight-key `V` was captured with CH1 on GP12, CH2 at the
-jack tip and CH3 on GP14. No extra accepted edges were apparent at that time scale. On one zoomed
-key-down, cursors measured about 4.6 µs from the initial jack transition to the GP12 marker.
-The input traces showed brief ringing; its cause and the effect of the input capacitor were not
-isolated. These captures do not establish worst-case latency or bounce duration, especially on release.
-No debounce change was indicated by this observation and practical use.
 
 ### 9.3 Decoding
 
@@ -487,8 +480,6 @@ live-reference speed update between edges.
 | `LED_PIN` | 12 | accepted key-down scope/LED output; `-1` disables it |
 | `REFERENCE_PIN` | 11 | dit-train reference scope output; `-1` disables it |
 | `DISPLAY_FONT`, `CHAR_W`, `ROW_H` | 6x10, 6, 10 | text geometry; change together |
-
-The quality constants and `PHASE_GAIN` are first guesses.
 
 ---
 
