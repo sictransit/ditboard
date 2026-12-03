@@ -36,7 +36,7 @@ std::vector<char> timingOutput;
 #define INPUT_PULLUP 2
 #define OUTPUT 1
 #define U8G2_R0 0
-#define NEO_GRB 0
+#define NEO_RGB 0
 #define NEO_KHZ800 0
 #define u8g2_font_6x10_tf 0
 #define KEY_UP_ARROW 0xDA

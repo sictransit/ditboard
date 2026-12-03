@@ -437,7 +437,8 @@ but continues its independent blue blink offline.
 NeoPixel output runs on core 1. The installed library uses RP2040 PIO and briefly masks that core's
 interrupts while feeding it; `show()` can also wait for the LED's latch interval. Calls are avoided unless
 the on/off state changes or the colour needs refreshing. These costs are library-dependent and unmeasured.
-The brightness is capped at 40 of 255. If red and green look swapped, change `NEO_GRB` to `NEO_RGB`.
+The brightness is capped at 40 of 255. The tested board uses `NEO_RGB` byte order.
+If another board has red and green swapped, change `NEO_RGB` to `NEO_GRB`.
 
 TP2 (GP11) outputs the same reference independently of the RGB LED and online state. It goes HIGH on the
 reference's key-down half, LOW on the key-up half, and remains LOW before the first key-down and after
@@ -533,7 +534,7 @@ live-reference speed update between edges.
 | Stray `E` / `I` characters | raise `DEBOUNCE_US` to ~5000 |
 | No sidetone | transistor pinout, buzzer polarity and diode direction, 5 V wire, R3/R2 values |
 | Buzzer always on or warm | GP15 not idling LOW (see §6), Q1 pinout wrong |
-| RGB LED red and green swapped | change `NEO_GRB` to `NEO_RGB` |
+| RGB LED red and green swapped | change `NEO_RGB` to `NEO_GRB` for that board |
 | RGB LED too bright or hidden | brightness constant and LED visibility |
 | First characters wrong at the start | speed estimate has not adapted yet (starts at 15 WPM) |
 | Speed does not follow repeated dits/dahs | send mixed marks consistently; acquisition needs at least 24 marks |

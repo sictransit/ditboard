@@ -58,7 +58,7 @@ const unsigned long DEBOUNCE_US = 3000;       // lockout after an accepted edge 
 const uint8_t* const KEYBOARD_LAYOUT = KeyboardLayout_sv_SE; // match the host; use KeyboardLayout_en_US for US
 const char* const FIRMWARE_VERSION = "0.1.0";
 
-Adafruit_NeoPixel pixel(1, PIXEL_PIN, NEO_GRB + NEO_KHZ800);   // one pixel (if red and green look swapped: NEO_RGB)
+Adafruit_NeoPixel pixel(1, PIXEL_PIN, NEO_RGB + NEO_KHZ800);
 
 // Scope marker for accepted/generated marks, independent of command acknowledgement tones.
 // An external LED with a series resistor can use the same output.
