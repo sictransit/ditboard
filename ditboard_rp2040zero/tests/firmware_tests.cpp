@@ -246,6 +246,7 @@ void resetFixture() {
   outputDropped.store(0);
   keyboardState.store(0);
   usbEpoch = 0;
+  displayResetEpoch = 0;
   reportedOutputDropped = 0;
   usbKeyHead = usbKeyCount = 0;
   usbKeyDown = false;
@@ -1038,6 +1039,8 @@ void testOfflineBacklog() {
 
   resetOnlineFixture();
   testCore = 0;
+  showText("OLD");
+  displayEdgeCount = 1;
   queueKey('Y');
   testCore = 1;
   for (int i = 0; i < OUTPUT_N; i++) {
@@ -1050,9 +1053,21 @@ void testOfflineBacklog() {
   assert(keyboardEpoch == 3 && outputDropped.load() == 4);
   drainOutput(); // core 0 sees online both times, but the session changed
   assert(reports.empty() && usbKeyCount == 0);
+  assert(lines[0][0] == 0 && curLine == 0 && col == 0 && displayEdgeCount == 0);
   decode("-...");
   drainOutput();
   assert((reports == std::vector<int>{'b',0}));
+
+  resetOnlineFixture();
+  testCore = 0;
+  showText("OLD");
+  testCore = 1;
+  decode("...-.-");
+  decode("...-");
+  decode("...-");
+  decode("...-");
+  drainOutput();
+  assert(!idleScreen && std::string(lines[0]) == "VVV");
 }
 
 void testOfflineIdleScreen() {
@@ -1069,6 +1084,8 @@ void testOfflineIdleScreen() {
   assert(serialText.find("A") != std::string::npos);
   loop();
   assert(idleScreen && serialText.find("<SK>") != std::string::npos);
+  assert(lines[0][0] == 0 && lines[1][0] == 0);
+  assert(curLine == 0 && col == 0 && displayEdgeCount == 0);
   assert(displayText.size() >= 5);
   assert(displayText[displayText.size() - 5].second == "DITBOARD");
   assert(displayText.back().second == "<SK> = keyboard OFF");
@@ -1080,6 +1097,30 @@ void testOfflineIdleScreen() {
   decode("...-.-");
   drainOutput();
   assert(idleScreen);
+
+  resetOnlineFixture();
+  keyCharacter(".-", 80000);
+  drainOutput();
+  assert(std::string(lines[0]) == "A" && displayEdgeCount > 0);
+  keyCharacter("...-.-", 80000);
+  assert(edgeCount == 0);
+  drainOutput();
+  assert(idleScreen && lines[0][0] == 0 && displayEdgeCount == 0);
+  testCore = 0;
+  leaveIdle();
+  assert(!idleScreen && lines[0][0] == 0 && displayEdgeCount == 0);
+  for (int x = 0; x < 128; x++) {
+    for (int y = REF_Y; y < REF_Y + REF_H; y++) {
+      assert(!(u8g2.buffer[(y / 8) * 128 + x] & (1 << (y % 8))));
+    }
+  }
+  unsigned long newStart = testTime;
+  keyCharacter("-...", 80000);
+  drainOutput();
+  assert(std::string(lines[0]) == "B" && displayEdgeCount > 0);
+  for (int i = 0; i < displayEdgeCount; i++) {
+    assert((long)(displayEdges[i].t - newStart) > 0);
+  }
 }
 
 void testPaddleSpeedCommands() {

@@ -378,6 +378,7 @@ int edgeIdx(int i) {
 queue_t outputQueue;
 unsigned int reportedOutputDropped = 0; // core 0 only
 unsigned int usbEpoch = 0;         // core 0's last observed keyboard session
+unsigned int displayResetEpoch = 0; // most recent offline transition observed by core 0
 float displayDitUs = 80000.0f, displayPhaseErrorDits = Q_GOOD;
 Edge displayEdges[EDGE_N];
 int displayEdgeCount = 0;
@@ -503,6 +504,9 @@ bool idleScreen = false;
 void renderTrace(unsigned long tEnd);
 
 void drawIdle() {
+  memset(lines, 0, sizeof lines);
+  curLine = col = 0;
+  displayEdgeCount = 0;
   char ver[COLS + 1];
   snprintf(ver, sizeof ver, "v%s", FIRMWARE_VERSION);
   const char* rows[5] = {"DITBOARD", ver, "(c) SM5SYO / Mike", "VVV  = keyboard ON",
@@ -655,12 +659,18 @@ void syncKeyboardState() {
   }
   usbKeyHead = usbKeyCount = 0;
   helpPosition = helpText.size();
+  unsigned int previousEpoch = usbEpoch;
   usbEpoch = epoch;
   Serial.println((epoch & 1) ? "\nKeyboard ONLINE" : "\nKeyboard OFFLINE");
   if (epoch & 1) {
+    if (epoch - previousEpoch > 1) {
+      displayResetEpoch = epoch - 1;
+      drawIdle();
+    }
     leaveIdle();
     drawStatus();
   } else {
+    displayResetEpoch = epoch;
     drawIdle();
   }
 }
@@ -939,6 +949,7 @@ void publishDecodedSymbol(const char* text, bool printable) {
     setKeyboardOnline(false);
     special = true;
     postOutput(text, false, true, false);
+    edgeHead = edgeCount = 0;
   } else if (handleOfflineActivation(text)) {
     special = true;
     postOutput(text, false, true, false);
@@ -1067,9 +1078,16 @@ void loop() {
       }
       renderTrace(event.t);
     }
-    // Older queued output and the shutdown event must not replace the idle screen.
-    if (!(usbEpoch & 1) && (event.keyboardEpoch != usbEpoch || !strcmp(event.text, "<SK>"))) {
+    // Older queued output and the shutdown event must not restore cleared history.
+    bool beforeReset = (int32_t)(event.keyboardEpoch - displayResetEpoch) < 0;
+    bool shutdown = !strcmp(event.text, "<SK>");
+    if (beforeReset || (shutdown && event.keyboardEpoch == displayResetEpoch) ||
+        (!(usbEpoch & 1) &&
+         (event.keyboardEpoch != usbEpoch || shutdown))) {
       drawIdle();
+      if (usbEpoch & 1) {
+        leaveIdle();
+      }
     }
   }
   serviceKeyboard();
