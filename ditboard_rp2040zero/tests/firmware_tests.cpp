@@ -626,7 +626,7 @@ void testUsbRouting() {
   drainOutput();
   assert(reports.empty() && serialText == "<?>");
   assert(sounding && commandAckPattern && std::string(commandAckPattern) == "..--.." &&
-         commandAckDitUs == (unsigned long)(ditUs / 2));
+         commandAckDitUs == 53333);
   testCore = 1;
   timingOutput.clear();
   while (commandAckPhase) {
@@ -823,7 +823,7 @@ void testCommandFeedback() {
   assert(awaitingCommandSelector && pixelRgb == 255);
   keyCharacter(".", unit); // E: End
   assert(!awaitingCommandSelector && pixelRgb != 255 && sounding);
-  const unsigned long ackUnit = (unsigned long)(ditUs / 2);
+  const unsigned long ackUnit = 53333;
   assert(commandAckDitUs == ackUnit && std::string(commandAckPattern) == ".-.");
   timingOutput.clear();
   testTime += ackUnit - 1;

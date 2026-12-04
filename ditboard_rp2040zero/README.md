@@ -85,7 +85,7 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
   and send no USB key.
   The legend follows the firmware's `MORSE` table order: letters, digits, punctuation, then prosigns and controls.
   The RGB LED stays steady blue while waiting for and decoding the selector, even when offline.
-  An accepted command sounds Morse `R` (`.-.`) at twice the current keying speed; an unknown selector
+  An accepted command sounds Morse `R` (`.-.`) at 1.5 times the current keying speed; an unknown selector
   sounds Morse `?` (`..--..`). Starting to key again interrupts either confirmation; command timeouts are silent.
   Command mode expires if the selector has not started within five estimated dits of `<CMD>`'s final
   key release. Expiry sends no word space or USB key; the next character is decoded normally.

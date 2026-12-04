@@ -943,8 +943,8 @@ void startCommandAck(bool recognized) {
   commandAckElement = 0;
   commandAckPhase = 1;
   commandAckStartUs = micros();
-  // Playback runs at twice the estimated keying speed.
-  commandAckDitUs = (unsigned long)(ditUs / 2);
+  // Playback runs at 1.5 times the estimated keying speed.
+  commandAckDitUs = (unsigned long)(ditUs / 1.5f);
   tone(BUZZER, TONE_HZ);
 }
 
