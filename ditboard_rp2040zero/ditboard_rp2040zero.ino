@@ -109,60 +109,82 @@ void resetSpeedEvidence() {
   speedHead = speedCount = speedConfirm = speedSinceConfirm = 0;
 }
 
+// Classify against a trial dit, not the decoder's current estimate. The midpoint
+// between an ideal dit and dah is two dits; normalize either mark to one dit.
+bool speedMarkIsDah(unsigned long markUs, float trialDitUs) {
+  return markUs > 2 * trialDitUs;
+}
+
+float normalizedSpeedMark(unsigned long markUs, float trialDitUs) {
+  return (float)markUs / (speedMarkIsDah(markUs, trialDitUs) ? 3 : 1);
+}
+
+// Fit a full window independently of ditUs. Each mark proposes both a dit and
+// a dah interpretation. First center each plausible proposal using a wider
+// tolerance, then count inliers at the normal tolerance. Mixed dits and dahs
+// are required to distinguish a slow dit from a faster dah.
+//
+// The fit with the most inliers wins; total relative error breaks ties. On
+// success candidate receives the mean normalized inlier length. On failure it
+// is unchanged. adaptSpeed() calls this only after filling speedMarks[].
 bool fitSpeedWindow(float& candidate) {
   int bestCount = 0;
   float bestError = 1e9f;
   for (int i = 0; i < SPEED_WINDOW; i++) {
     for (int ticks = 1; ticks <= 3; ticks += 2) {
-      float trial = (float)speedMarks[i] / ticks;
-      if (trial < SPEED_MIN_DIT || trial > SPEED_MAX_DIT) {
+      float trialDitUs = (float)speedMarks[i] / ticks;
+      if (trialDitUs < SPEED_MIN_DIT || trialDitUs > SPEED_MAX_DIT) {
         continue;
       }
-      // Centre the trial between the dit/dah clusters before checking inliers.
-      // A raw mark at one edge of the tolerance band need not fit the other edge.
+
+      // A mark at one edge of the tolerance band may not fit the other edge.
       float normalizedSum = 0;
       int normalizedCount = 0;
       for (int j = 0; j < SPEED_WINDOW; j++) {
-        float normalized = (float)speedMarks[j] / (speedMarks[j] > 2 * trial ? 3 : 1);
-        if (fabsf(normalized - trial) <= 2 * SPEED_TOLERANCE * trial) {
+        float normalized = normalizedSpeedMark(speedMarks[j], trialDitUs);
+        if (fabsf(normalized - trialDitUs) <= 2 * SPEED_TOLERANCE * trialDitUs) {
           normalizedSum += normalized;
           normalizedCount++;
         }
       }
-      trial = normalizedSum / normalizedCount;
-      if (trial < SPEED_MIN_DIT || trial > SPEED_MAX_DIT) {
+      // The mark that proposed the trial always contributes to this average.
+      trialDitUs = normalizedSum / normalizedCount;
+      if (trialDitUs < SPEED_MIN_DIT || trialDitUs > SPEED_MAX_DIT) {
         continue;
       }
-      int count = 0, dits = 0, dahs = 0;
-      float sum = 0, error = 0;
+
+      int inliers = 0, dits = 0, dahs = 0;
+      float inlierSum = 0, error = 0;
       for (int j = 0; j < SPEED_WINDOW; j++) {
-        bool dah = speedMarks[j] > 2 * trial;
+        bool dah = speedMarkIsDah(speedMarks[j], trialDitUs);
         float normalized = (float)speedMarks[j] / (dah ? 3 : 1);
-        float residual = fabsf(normalized - trial) / trial;
+        float residual = fabsf(normalized - trialDitUs) / trialDitUs;
         if (residual <= SPEED_TOLERANCE) {
-          count++;
+          inliers++;
           if (dah) {
             dahs++;
           } else {
             dits++;
           }
-          sum += normalized;
+          inlierSum += normalized;
           error += residual;
         }
       }
-      if (count < SPEED_INLIERS || dits < 2 || dahs < 2) {
+      if (inliers < SPEED_INLIERS || dits < 2 || dahs < 2) {
         continue;
       }
-      if (count > bestCount || (count == bestCount && error < bestError)) {
-        bestCount = count;
+      if (inliers > bestCount || (inliers == bestCount && error < bestError)) {
+        bestCount = inliers;
         bestError = error;
-        candidate = sum / count;
+        candidate = inlierSum / inliers;
       }
     }
   }
   return bestCount > 0;
 }
 
+// A changed candidate starts confirmation over; overlapping windows may update
+// the fit but cannot count as another confirmation until a full window is fresh.
 bool confirmSpeedCandidate(float candidate) {
   if (!speedConfirm ||
       fabsf(candidate - speedCandidate) > SPEED_CANDIDATE_TOLERANCE * speedCandidate) {
@@ -179,7 +201,7 @@ bool confirmSpeedCandidate(float candidate) {
 }
 
 void updateTrustedSpeed(unsigned long markUs, float candidate) {
-  float normalized = (float)markUs / (markUs > 2 * candidate ? 3 : 1);
+  float normalized = normalizedSpeedMark(markUs, candidate);
   if (fabsf(normalized - candidate) > SPEED_TOLERANCE * candidate) {
     return;
   }
@@ -190,6 +212,8 @@ void updateTrustedSpeed(unsigned long markUs, float candidate) {
   ditUs = constrain(ditUs + step, SPEED_MIN_DIT, SPEED_MAX_DIT);
 }
 
+// Keep raw straight-key marks in a rolling window. Only a confirmed fit whose
+// newest mark is an inlier can move the trusted dit length.
 void adaptSpeed(unsigned long mark) {
   speedMarks[speedHead] = mark;
   speedHead = (speedHead + 1) % SPEED_WINDOW;
@@ -1118,10 +1142,16 @@ void setup1() {
   updatePixel(lastEdgeUs, true);
 }
 
+// Handle an accepted straight-key down edge or the start of a generated paddle
+// mark. gapUs is the time since the preceding release (or startup). The caller
+// updates lastKeyLevel and lastEdgeUs after this function returns.
 void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
+  // Signal the edge before feedback or scoring; a new mark interrupts an ack.
   setKeyDownOutput(true);
-  commandAckPhase = 0; // Physical keying takes priority over confirmation.
+  commandAckPhase = 0;
   tone(BUZZER, TONE_HZ);
+  // Only the current online session can hold a modifier. Paddle dits and dahs
+  // select left and right Ctrl respectively; a straight key selects left Ctrl.
   uint8_t modifier = 0;
   if (ctrlMode.load(std::memory_order_acquire) &&
       (keyboardEpoch & 1) &&
@@ -1130,12 +1160,17 @@ void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
   }
   ctrlModifiers.store(modifier, std::memory_order_release);
   anchorDown = true;
-  if (gapUs > 5 * ditUs) {
+
+  bool wordGap = gapUs > 5 * ditUs;
+  if (wordGap) {
     consecutiveOfflineVs = 0;
+    if (symbolLength == 0) {
+      awaitingCommandSelector = false;
+    }
   }
-  if (symbolLength == 0 && gapUs > 5 * ditUs) {
-    awaitingCommandSelector = false;
-  }
+  // Speed evidence uses the longest supported dit, so normal gaps during a
+  // slowdown do not repeatedly reset acquisition. Reference phase instead
+  // relocks after a pause measured at the current speed.
   if (!haveAnchor || gapUs > PAUSE_DITS * SPEED_MAX_DIT) {
     resetSpeedEvidence();
   }
@@ -1144,16 +1179,18 @@ void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
     referenceActive = true;
     referenceWaveActive = false;
     edgeCount = 0;
-    pushEdge(nowUs);
-    updatePixel(nowUs, (keyboardEpoch & 1) != 0);
-  } else if (paddleMode && automaticPaddleGap) {
-    pushEdge(nowUs);
-    updatePixel(nowUs, (keyboardEpoch & 1) != 0);
-  } else {
+  } else if (!(paddleMode && automaticPaddleGap)) {
+    // Operator-timed gaps are scored; automatic paddle gaps are not.
     scoreEdge(nowUs);
+    return;
   }
+  // Record a new anchor or an automatic paddle edge without scoring it.
+  pushEdge(nowUs);
+  updatePixel(nowUs, (keyboardEpoch & 1) != 0);
 }
 
+// Complete a mark using the pre-adaptation dit length. Paddle marks are
+// generated and therefore recorded but not scored or used for speed fitting.
 void handleKeyRelease(unsigned long nowUs, unsigned long markUs) {
   setKeyDownOutput(false);
   noTone(BUZZER);
@@ -1187,6 +1224,8 @@ void syncCtrlModifiers() {
   }
 }
 
+// While the key is up, finish a character before considering its word space.
+// The else-if defers the space to the next poll if both thresholds have passed.
 void processKeyUpTimeouts(unsigned long nowUs, unsigned long gapUs) {
   serviceCommandAck(nowUs);
   if (symbolLength > 0 && gapUs > 2.5 * ditUs) {
@@ -1231,6 +1270,9 @@ void updatePaddleInputs(unsigned long nowUs, bool tip, bool ring) {
   }
 }
 
+// Generate one- or three-dit marks from debounced contacts and remembered
+// presses. A squeeze alternates elements; a queued element makes the intervening
+// gap automatic, whereas a later press leaves its spacing to the operator.
 void servicePaddles(unsigned long nowUs) {
   unsigned long elapsedUs = nowUs - lastEdgeUs;
   unsigned int requested = paddleMemory | (ditStable == LOW ? 1 : 0) |

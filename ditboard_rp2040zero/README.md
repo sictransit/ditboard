@@ -351,7 +351,7 @@ use WS2812 decoding or an optical sensor to measure actual LED behaviour.
 
 - For a straight key, a mark longer than 2 dits is a dah, otherwise a dit (midpoint of 1 and 3).
   Paddles instead generate marks of one or three dits, separated by at least one dit.
-- Dots and dashes accumulate in `sym[]` (max 15 elements; extras are dropped silently). The truncated
+- Dots and dashes accumulate in `morseSymbol[]` (max 15 elements; extras are dropped silently). The truncated
   15-element pattern has no entry in the current Morse table, so an overlong character decodes as `?`.
 - **Character end:** gap longer than 2.5 dits → look up the pattern in the Morse table (unknown → `?`).
 - **Word end:** gap longer than 5 dits → emit a space (midpoint of 3 and 7).
