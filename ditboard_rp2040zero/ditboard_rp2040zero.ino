@@ -185,6 +185,19 @@ bool fitSpeedWindow(float& candidate) {
   return bestCount > 0;
 }
 
+// A window without enough dits or dahs cannot confirm a fit, but it can
+// preserve existing evidence when its marks still agree with that candidate.
+bool speedWindowMatchesCandidate() {
+  int inliers = 0;
+  for (int i = 0; i < SPEED_WINDOW; i++) {
+    float normalized = normalizedSpeedMark(speedMarks[i], speedCandidate);
+    if (fabsf(normalized - speedCandidate) <= SPEED_TOLERANCE * speedCandidate) {
+      inliers++;
+    }
+  }
+  return inliers >= SPEED_INLIERS;
+}
+
 // A changed candidate starts confirmation over; overlapping windows may update
 // the fit but cannot count as another confirmation until a full window is fresh.
 bool confirmSpeedCandidate(float candidate) {
@@ -231,7 +244,9 @@ void adaptSpeed(unsigned long mark) {
 
   float candidate = ditUs;
   if (!fitSpeedWindow(candidate)) {
-    speedConfirm = speedSinceConfirm = 0;
+    if (!speedConfirm || !speedWindowMatchesCandidate()) {
+      speedConfirm = speedSinceConfirm = 0;
+    }
     return;
   }
   if (!confirmSpeedCandidate(candidate)) {

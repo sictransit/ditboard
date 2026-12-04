@@ -447,6 +447,18 @@ void testSpeed() {
   feedSpeed(120000, 120);
   assert(fabsf(ditUs - 120000) < 100);
 
+  resetFixture();
+  feedSpeed(92000, 8);
+  assert(speedConfirm == 1);
+  for (int i = 0; i < 12; i++) {
+    adaptSpeed(92000);
+  }
+  assert(speedConfirm > 0 && ditUs == 80000);
+  for (int i = 0; i < 8; i++) {
+    adaptSpeed(120000);
+  }
+  assert(speedConfirm == 0 && ditUs == 80000);
+
   for (float target : {60000.0f, 200000.0f, 25000.0f, 400000.0f}) {
     resetFixture();
     phaseError = 1; // a genuine speed change must not be gated by poor quality
@@ -499,6 +511,44 @@ void testSpeed() {
     keyCharacter(".-", 400000);
   }
   assert(fabsf(ditUs - 400000) / 400000 < 0.025f);
+}
+
+void testParisSpeedAcquisition() {
+  resetFixture();
+  const unsigned long unit = 92308; // 13 WPM, rounded to microseconds
+  const char* letters[] = {".--.", ".-", ".-.", "..", "..."};
+  testTime += unit;
+  for (int word = 0; word < 3; word++) {
+    for (const char* pattern : letters) {
+      for (const char* element = pattern; *element; element++) {
+        testCore = 1;
+        testKey = LOW;
+        loop1();
+        testTime += (*element == '-' ? 3 : 1) * unit;
+        testKey = HIGH;
+        loop1();
+        if (element[1]) {
+          testTime += unit;
+        }
+      }
+      testTime += 3 * unit;
+      loop1();
+      drainOutput();
+    }
+    if (word < 2) {
+      testCore = 1;
+      testTime += 3 * unit;
+      loop1();
+      testTime += unit;
+    }
+  }
+  assert(serialText == "PARIS PARIS PARIS");
+  assert(!paddleMode);
+  testCore = 0;
+  displayText.clear();
+  drawStatus();
+  assert(displayText.back().first == 0);
+  assert(displayText.back().second.find("OFF 13WPM") == 0);
 }
 
 void testCoreIsolationAndSnapshots() {
@@ -1921,6 +1971,7 @@ int main() {
   testRepeatedVAcquisition();
   testMetronomeDisplay();
   testSpeed();
+  testParisSpeedAcquisition();
   testCoreIsolationAndSnapshots();
   testUsbRouting();
   testHelpCommand();

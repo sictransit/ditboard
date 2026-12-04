@@ -377,9 +377,11 @@ inlier duration becomes the candidate. A candidate must remain within 10% across
 confirmations, with eight fresh marks between confirmations: acquisition needs at least 24 marks.
 
 Once confirmed, each new matching mark moves the trusted dit 20% towards the candidate, capped
-at a 3% change in dit length per update. An outlier does not update speed; inconsistent windows
-discard confidence without changing the trusted speed. The quality score does not gate adaptation,
-so a genuine speed change can still be acquired even when it initially scores poorly.
+at a 3% change in dit length per update. A window lacking enough mixed marks cannot confirm or update
+speed, but retains existing confirmation if at least seven marks match the candidate. An outlier does
+not update speed; inconsistent windows discard confidence without changing the trusted speed.
+The quality score does not gate adaptation, so a genuine speed change can still be acquired even when
+it initially scores poorly.
 
 An idle gap over four seconds clears pending speed evidence, but retains the trusted speed.
 This uses ten times the longest supported dit, rather than the current dit, so a large slowdown's
@@ -558,8 +560,9 @@ or an available `cl.exe`/`g++.exe`, compiles the actual sketch against test-only
 and removes its temporary build files.
 
 Tests cover fresh speed confirmations, bounded updates, long holds, random tapping, 3-48 WPM changes,
-startup synchronization, core ownership, delayed/overflowing snapshots and USB text/command routing.
-They also cover paddle startup detection, held and squeezed contacts, element memory, fixed speed,
+and acquisition from three normally spaced `PARIS` words at 13 WPM from the 15 WPM startup speed.
+They also cover startup synchronization, core ownership, delayed/overflowing snapshots and USB
+text/command routing, paddle startup detection, held and squeezed contacts, element memory, fixed speed,
 spacing scores, word-gap phase re-locking, command expiry at word gaps, in-progress selectors, rearming and timer wrap,
 boot-offline behavior, VVV reset rules, SK precedence, exact blue blink intervals,
 pending-key release and session invalidation during queue overflow or rapid reactivation.
