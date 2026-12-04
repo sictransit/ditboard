@@ -86,8 +86,10 @@ char morseSymbol[16];            // dots/dashes of the character being keyed
 int symbolLength = 0;            // elements in morseSymbol[]; extras beyond 15 are dropped
 bool pendingWordSpace = false;       // a character was just decoded: a word space may follow
 bool awaitingCommandSelector = false; // waiting for a command selector until a word gap
-int commandAckPhase = 0;         // 0 = idle, 1 = first dit, 2 = character gap, 3 = second dit
+int commandAckPhase = 0;         // 0 = idle, 1 = tone, 2 = intra-character gap
 unsigned long commandAckStartUs = 0, commandAckDitUs = 0;
+const char* commandAckPattern = nullptr;
+int commandAckElement = 0;
 
 // ---- online/offline keyboard state (core 1 only) ----
 unsigned int keyboardEpoch = 0;    // odd = online, even = offline
@@ -921,24 +923,40 @@ void sendCommand(char c, bool usb) {
   }
 }
 
-void startCommandAck() {
+void startCommandAck(bool recognized) {
+  commandAckPattern = recognized ? ".-." : "..--..";
+  commandAckElement = 0;
   commandAckPhase = 1;
   commandAckStartUs = micros();
-  commandAckDitUs = (unsigned long)ditUs;
+  // Playback runs at twice the estimated keying speed.
+  commandAckDitUs = (unsigned long)(ditUs / 2);
   tone(BUZZER, TONE_HZ);
 }
 
 void serviceCommandAck(unsigned long nowUs) {
-  if (!commandAckPhase || nowUs - commandAckStartUs < commandAckDitUs * (commandAckPhase == 2 ? 3 : 1)) {
+  if (!commandAckPhase) {
+    return;
+  }
+  unsigned long duration = commandAckDitUs;
+  if (commandAckPhase == 1 && commandAckPattern[commandAckElement] == '-') {
+    duration *= 3;
+  }
+  if (nowUs - commandAckStartUs < duration) {
     return;
   }
   commandAckStartUs = nowUs;
-  if (commandAckPhase == 2) {
-    tone(BUZZER, TONE_HZ);
-    commandAckPhase = 3;
-  } else {
+  if (commandAckPhase == 1) {
     noTone(BUZZER);
-    commandAckPhase = commandAckPhase == 1 ? 2 : 0;
+    commandAckElement++;
+    if (!commandAckPattern[commandAckElement]) {
+      commandAckPattern = nullptr;
+      commandAckPhase = 0;
+    } else {
+      commandAckPhase = 2;
+    }
+  } else {
+    tone(BUZZER, TONE_HZ);
+    commandAckPhase = 1;
   }
 }
 
@@ -985,8 +1003,8 @@ void publishDecodedSymbol(const char* text, bool printable) {
     } else if (awaitingCommandSelector) {
       awaitingCommandSelector = false;
       special = true;
-      if (postOutput(text, true, true, true) && commandIndex(text[0]) >= 0) {
-        startCommandAck();
+      if (postOutput(text, true, true, true)) {
+        startCommandAck(commandIndex(text[0]) >= 0);
       }
     } else {
       postOutput(text, false, true, true);
@@ -1149,6 +1167,7 @@ void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
   // Signal the edge before feedback or scoring; a new mark interrupts an ack.
   setKeyDownOutput(true);
   commandAckPhase = 0;
+  commandAckPattern = nullptr;
   tone(BUZZER, TONE_HZ);
   // Only the current online session can hold a modifier. Paddle dits and dahs
   // select left and right Ctrl respectively; a straight key selects left Ctrl.

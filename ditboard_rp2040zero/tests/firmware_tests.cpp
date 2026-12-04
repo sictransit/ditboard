@@ -277,6 +277,8 @@ void resetFixture() {
   symbolLength = 0;
   pendingWordSpace = awaitingCommandSelector = false;
   commandAckPhase = 0;
+  commandAckPattern = nullptr;
+  commandAckElement = 0;
   sounding = false;
   keyOutput = false;
   referenceOutput = false;
@@ -573,7 +575,21 @@ void testUsbRouting() {
   decode(".-");
   drainOutput();
   assert(reports.empty() && serialText == "<?>");
-  assert(!sounding);
+  assert(sounding && commandAckPattern && std::string(commandAckPattern) == "..--.." &&
+         commandAckDitUs == (unsigned long)(ditUs / 2));
+  testCore = 1;
+  timingOutput.clear();
+  while (commandAckPhase) {
+    unsigned long duration = commandAckDitUs;
+    if (commandAckPhase == 1 && commandAckPattern[commandAckElement] == '-') {
+      duration *= 3;
+    }
+    testTime += duration;
+    serviceCommandAck(testTime);
+  }
+  assert((timingOutput == std::vector<char>{
+    't', 'T', 't', 'T', 't', 'T', 't', 'T', 't', 'T', 't'
+  }));
 
   resetOnlineFixture();
   decode(".-");
@@ -757,22 +773,28 @@ void testCommandFeedback() {
   assert(awaitingCommandSelector && pixelRgb == 255);
   keyCharacter(".", unit); // E: End
   assert(!awaitingCommandSelector && pixelRgb != 255 && sounding);
-  const unsigned long ackUnit = (unsigned long)ditUs;
+  const unsigned long ackUnit = (unsigned long)(ditUs / 2);
+  assert(commandAckDitUs == ackUnit && std::string(commandAckPattern) == ".-.");
+  timingOutput.clear();
   testTime += ackUnit - 1;
-  loop1();
+  serviceCommandAck(testTime);
   assert(sounding);
   testTime++;
-  loop1();
+  serviceCommandAck(testTime);
   assert(!sounding);
-  testTime += 3 * ackUnit - 1;
-  loop1();
+  testTime += ackUnit;
+  serviceCommandAck(testTime);
+  assert(sounding);
+  testTime += 3 * ackUnit;
+  serviceCommandAck(testTime);
   assert(!sounding);
-  testTime++;
-  loop1();
+  testTime += ackUnit;
+  serviceCommandAck(testTime);
   assert(sounding);
   testTime += ackUnit;
-  loop1();
+  serviceCommandAck(testTime);
   assert(!sounding && commandAckPhase == 0);
+  assert((timingOutput == std::vector<char>{'t', 'T', 't', 'T', 't'}));
 
   resetOnlineFixture();
   keyCharacter("-.-.-", unit);
@@ -1529,13 +1551,17 @@ void testKeyDownOutput() {
     assert(timingOutput.size() >= 2 && timingOutput[0] == 'k' && timingOutput[1] == 't');
 
     timingOutput.clear();
-    startCommandAck();
-    for (int i = 0; i < 3; i++) {
-      testTime += commandAckDitUs * (commandAckPhase == 2 ? 3 : 1);
+    startCommandAck(true);
+    while (commandAckPhase) {
+      unsigned long duration = commandAckDitUs;
+      if (commandAckPhase == 1 && commandAckPattern[commandAckElement] == '-') {
+        duration *= 3;
+      }
+      testTime += duration;
       serviceCommandAck(testTime);
     }
     assert(!keyOutput && !sounding && commandAckPhase == 0);
-    assert((timingOutput == std::vector<char>{'T', 't', 'T', 't'}));
+    assert((timingOutput == std::vector<char>{'T', 't', 'T', 't', 'T', 't'}));
   }
 
   startPaddles();

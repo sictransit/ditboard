@@ -81,11 +81,12 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
   `<CMD>` followed by `?` (`..--..`) prints firmware version, author, hardware target and the Morse/command
   legend on Serial, and types it over USB when online, connected, and in text mode; the OLED shows `<HELP>`.
   The hardware identification describes the configured target, not a
-  detected board revision. Unknown commands show `<?>` locally and send no USB key.
+  detected board revision. Unknown commands show `<?>` locally, sound Morse `?` (`..--..`),
+  and send no USB key.
   The legend follows the firmware's `MORSE` table order: letters, digits, punctuation, then prosigns and controls.
   The RGB LED stays steady blue while waiting for and decoding the selector, even when offline.
-  An accepted command plays two dit-length tones (`E E`) at the current keying speed. Starting to key
-  again interrupts the confirmation; unknown selectors and command timeouts are silent.
+  An accepted command sounds Morse `R` (`.-.`) at twice the current keying speed; an unknown selector
+  sounds Morse `?` (`..--..`). Starting to key again interrupts either confirmation; command timeouts are silent.
   Command mode expires if the selector has not started within five estimated dits of `<CMD>`'s final
   key release. Expiry sends no word space or USB key; the next character is decoded normally.
   Switching offline/online also clears it.
