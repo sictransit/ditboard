@@ -29,7 +29,7 @@ If you are asked to modify this project, these are the facts that matter:
 | Topic | Fact |
 |---|---|
 | Time unit | microseconds from `micros()`; `dit` is the estimated dit length in **µs**; WPM = 1,200,000 / dit |
-| Core idea | a free-running reference square wave (period = 2 dits). Down edges belong on even ticks, up edges on odd ticks. Quality = smoothed phase error of the edges against it |
+| Core idea | a reference square wave (period = 2 dits) re-locks at each word. Down edges belong on even ticks, up edges on odd ticks. Quality = smoothed phase error against it |
 | Control flow | core 1 polls the key in `loop1()` and owns decoding, sidetone and NeoPixel; core 0 owns USB, Serial and OLED in `loop()` |
 | Cross-core rule | an 8-event SDK queue carries copied snapshots; an atomic keyboard session token gates HID independently of queue capacity. Never access another core's mutable decoder state or wait for queue space |
 | Display rule | drawing only fills the buffer and sets `dirty` bits; core 0 sends **one 8-px page per pass**, independently of the key |
@@ -411,21 +411,22 @@ fall on even ticks and expected up edges on odd ticks.
 2. phase error `e` = (actual − expected) / scheduled half-period, clipped to ±1 dit (+ = late)
 3. quality `qErr` = running average of |e| (0.8 old + 0.2 new)
 
-The reference does not chase key edges or apply phase corrections. It is a steady clock, started by the
-first key-down after a pause. Accepted speed changes affect only newly scheduled half-periods;
-the next scheduled transition is never moved. GP11, the online RGB LED, quality scoring and OLED
-reference snapshots use this same clock.
+The reference does not chase key edges within a word. It locks to the first key-down and re-locks
+on the first key-down after a gap longer than five dits, the same threshold used for word spaces.
+That edge and the word gap are not scored; the smoothed quality carries over to the next word.
+Accepted speed changes affect only newly scheduled half-periods; the next scheduled transition is
+never moved for a speed change. GP11, the online RGB LED, quality scoring and OLED reference
+snapshots use this same clock.
 
-Drifting ahead or behind lowers Q until timing aligns again or a pause resets the phase. Q measures
+Drifting ahead or behind lowers Q until timing aligns again or the next word resets the phase. Q measures
 phase alignment, not whether an element or gap had the right number of dits: errors of a whole reference
 period (two dits) are indistinguishable. Speed acquisition is independent of Q, and may initially score poorly.
 
 In paddle mode, generated marks and automatic one-dit gaps are not scored as operator errors.
-Generated edges do not re-anchor the reference; manually timed character and word gaps are still scored,
-so Q can fall for uneven spacing even though generated mark lengths are ideal.
+Generated edges do not re-anchor the reference except after a word gap; manually timed gaps within a word
+are still scored, so Q can fall for uneven spacing even though generated mark lengths are ideal.
 
-The first key-down after a pause longer than `PAUSE_DITS` (10 dits) **locks** the phase to that edge,
-and nothing is scored for it.
+After a pause longer than `PAUSE_DITS` (10 dits), the reference stops and quality resets as before.
 
 **Quality display:** `qErr` ≤ 0.10 dit is "good" (green, Q 100 %), ≥ 0.40 dit is "bad" (red, Q 0 %), linear in
 between.
@@ -514,7 +515,8 @@ live-reference speed update between edges.
 - **Speed ambiguity:** acquiring a new speed requires sustained mixed dit/dah marks. Repeated single-length
   marks cannot disambiguate speed. Random input that genuinely mimics consistent Morse timing is indistinguishable
   from intentional keying; confidence rules reduce false acquisition, not eliminate that fundamental ambiguity.
-- **Unusual spacing** (e.g. Farnsworth) shows up as phase error, by design.
+- **Unusual spacing** (e.g. Farnsworth) can show up as phase error within a word; gaps over five dits
+  re-lock the phase instead.
 - **USB keyboard:** Swedish layout by default; a mismatched host layout can change punctuation. Input is sent to
   whichever application has focus while online. USB enumeration and physical host key delivery still need hardware testing.
 - **Safety gate, not authentication:** `VVV` is a public activation sequence, not a password. Input that decodes
@@ -558,7 +560,7 @@ and removes its temporary build files.
 Tests cover fresh speed confirmations, bounded updates, long holds, random tapping, 3-48 WPM changes,
 startup synchronization, core ownership, delayed/overflowing snapshots and USB text/command routing.
 They also cover paddle startup detection, held and squeezed contacts, element memory, fixed speed,
-spacing scores, command expiry at word gaps, in-progress selectors, rearming and timer wrap,
+spacing scores, word-gap phase re-locking, command expiry at word gaps, in-progress selectors, rearming and timer wrap,
 boot-offline behavior, VVV reset rules, SK precedence, exact blue blink intervals,
 pending-key release and session invalidation during queue overflow or rapid reactivation.
 Reference tests reproduce the scope's short-pulse sequence, check steady half-periods across timer wrap,

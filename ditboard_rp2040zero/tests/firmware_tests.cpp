@@ -1743,6 +1743,58 @@ void testReferencePhaseContinuity() {
   assert(referenceWaveHigh && referenceNextUs == testTime + 80000);
 }
 
+void testWordGapRelock() {
+  const unsigned long unit = 80000;
+  for (bool online : {false, true}) {
+    for (unsigned long start : {1000000UL, ~0UL - 100000UL}) {
+      for (unsigned long gap : {5 * unit, 5 * unit + 1, 7 * unit + unit / 4}) {
+        resetFixture();
+        keyboardEpoch = online ? 1 : 0;
+        keyboardState.store(keyboardEpoch);
+        testTime = start;
+        testKey = LOW;
+        loop1();
+        testTime = start + unit;
+        testKey = HIGH;
+        loop1();
+        testTime = start + 5 * unit;
+        loop1(); // Finish the character before the next key-down.
+        phaseError = 0.3f;
+        int priorSpeedCount = speedCount;
+        assert(edgeCount == 2);
+
+        testTime = start + unit + gap;
+        testKey = LOW;
+        loop1();
+        assert(edgeCount == 3 && speedCount == priorSpeedCount);
+        if (gap > 5 * unit) {
+          assert(fabsf(phaseError - 0.3f) < 0.00001f);
+          assert(referenceWaveHigh && referenceNextUs == testTime + unit);
+          const Edge& edge = edges[edgeIdx(edgeCount - 1)];
+          assert(edge.t == testTime && edge.referenceNextUs == testTime + unit);
+          testTime += unit;
+          testKey = HIGH;
+          loop1();
+          assert(fabsf(phaseError - 0.24f) < 0.00001f);
+        } else {
+          assert(fabsf(phaseError - 0.24f) < 0.00001f);
+        }
+      }
+    }
+  }
+
+  startPaddles();
+  unsigned long start = lastEdgeUs;
+  paddleInputs(HIGH, HIGH);
+  testTime = start + 3 * unit;
+  loop1();
+  phaseError = 0.3f;
+  testTime = lastEdgeUs + 7 * unit - DEBOUNCE_US;
+  paddleInputs(LOW, HIGH);
+  assert(sounding && referenceWaveHigh && referenceNextUs == testTime + unit);
+  assert(fabsf(phaseError - 0.3f) < 0.00001f && edgeCount == 3);
+}
+
 void testReferenceQuality() {
   for (unsigned long start : {1000000UL, ~0UL - 100000UL}) {
     for (bool down : {false, true}) {
@@ -1864,6 +1916,7 @@ int main() {
   testKeyDownOutput();
   testReferenceOutput();
   testReferencePhaseContinuity();
+  testWordGapRelock();
   testReferenceQuality();
   testRepeatedVAcquisition();
   testMetronomeDisplay();

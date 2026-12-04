@@ -247,9 +247,9 @@ void adaptSpeed(unsigned long mark) {
 // are always an odd number of ticks apart, and key-down edges land on even ticks,
 // key-up edges on odd ticks.
 //
-// The first key-down after a long pause locks the phase. Key edges do not move
-// the reference; accepted speed changes affect newly scheduled half-periods only.
-// Quality measures edge alignment with this same running wave.
+// The first key-down and each key-down after a word gap lock the phase. Other
+// key edges do not move the reference; accepted speed changes affect newly
+// scheduled half-periods only. Quality measures alignment with this running wave.
 //
 // Online, the NeoPixel blinks in beat with this reference: lit while the wave is negative
 // (when the key should be down), dark while it is positive. Its colour shows the
@@ -1188,16 +1188,17 @@ void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
     }
   }
   // Speed evidence uses the longest supported dit, so normal gaps during a
-  // slowdown do not repeatedly reset acquisition. Reference phase instead
-  // relocks after a pause measured at the current speed.
+  // slowdown do not repeatedly reset acquisition.
   if (!haveAnchor || gapUs > PAUSE_DITS * SPEED_MAX_DIT) {
     resetSpeedEvidence();
   }
-  if (!haveAnchor || gapUs > PAUSE_DITS * ditUs) {
+  if (!haveAnchor || wordGap) {
+    if (!haveAnchor || gapUs > PAUSE_DITS * ditUs) {
+      edgeCount = 0;
+    }
     haveAnchor = true;
     referenceActive = true;
     referenceWaveActive = false;
-    edgeCount = 0;
   } else if (!(paddleMode && automaticPaddleGap)) {
     // Operator-timed gaps are scored; automatic paddle gaps are not.
     scoreEdge(nowUs);
