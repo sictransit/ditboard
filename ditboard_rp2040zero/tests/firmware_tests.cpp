@@ -277,6 +277,8 @@ void resetFixture() {
   symbolLength = 0;
   pendingWordSpace = awaitingCommandSelector = false;
   commandAckPhase = 0;
+  commandAckPattern = nullptr;
+  commandAckElement = 0;
   sounding = false;
   keyOutput = false;
   referenceOutput = false;
@@ -445,6 +447,18 @@ void testSpeed() {
   feedSpeed(120000, 120);
   assert(fabsf(ditUs - 120000) < 100);
 
+  resetFixture();
+  feedSpeed(92000, 8);
+  assert(speedConfirm == 1);
+  for (int i = 0; i < 12; i++) {
+    adaptSpeed(92000);
+  }
+  assert(speedConfirm > 0 && ditUs == 80000);
+  for (int i = 0; i < 8; i++) {
+    adaptSpeed(120000);
+  }
+  assert(speedConfirm == 0 && ditUs == 80000);
+
   for (float target : {60000.0f, 200000.0f, 25000.0f, 400000.0f}) {
     resetFixture();
     phaseError = 1; // a genuine speed change must not be gated by poor quality
@@ -497,6 +511,44 @@ void testSpeed() {
     keyCharacter(".-", 400000);
   }
   assert(fabsf(ditUs - 400000) / 400000 < 0.025f);
+}
+
+void testParisSpeedAcquisition() {
+  resetFixture();
+  const unsigned long unit = 92308; // 13 WPM, rounded to microseconds
+  const char* letters[] = {".--.", ".-", ".-.", "..", "..."};
+  testTime += unit;
+  for (int word = 0; word < 3; word++) {
+    for (const char* pattern : letters) {
+      for (const char* element = pattern; *element; element++) {
+        testCore = 1;
+        testKey = LOW;
+        loop1();
+        testTime += (*element == '-' ? 3 : 1) * unit;
+        testKey = HIGH;
+        loop1();
+        if (element[1]) {
+          testTime += unit;
+        }
+      }
+      testTime += 3 * unit;
+      loop1();
+      drainOutput();
+    }
+    if (word < 2) {
+      testCore = 1;
+      testTime += 3 * unit;
+      loop1();
+      testTime += unit;
+    }
+  }
+  assert(serialText == "PARIS PARIS PARIS");
+  assert(!paddleMode);
+  testCore = 0;
+  displayText.clear();
+  drawStatus();
+  assert(displayText.back().first == 0);
+  assert(displayText.back().second.find("OFF 13WPM") == 0);
 }
 
 void testCoreIsolationAndSnapshots() {
@@ -573,7 +625,21 @@ void testUsbRouting() {
   decode(".-");
   drainOutput();
   assert(reports.empty() && serialText == "<?>");
-  assert(!sounding);
+  assert(sounding && commandAckPattern && std::string(commandAckPattern) == "..--.." &&
+         commandAckDitUs == 53333);
+  testCore = 1;
+  timingOutput.clear();
+  while (commandAckPhase) {
+    unsigned long duration = commandAckDitUs;
+    if (commandAckPhase == 1 && commandAckPattern[commandAckElement] == '-') {
+      duration *= 3;
+    }
+    testTime += duration;
+    serviceCommandAck(testTime);
+  }
+  assert((timingOutput == std::vector<char>{
+    't', 'T', 't', 'T', 't', 'T', 't', 'T', 't', 'T', 't'
+  }));
 
   resetOnlineFixture();
   decode(".-");
@@ -757,22 +823,28 @@ void testCommandFeedback() {
   assert(awaitingCommandSelector && pixelRgb == 255);
   keyCharacter(".", unit); // E: End
   assert(!awaitingCommandSelector && pixelRgb != 255 && sounding);
-  const unsigned long ackUnit = (unsigned long)ditUs;
+  const unsigned long ackUnit = 53333;
+  assert(commandAckDitUs == ackUnit && std::string(commandAckPattern) == ".-.");
+  timingOutput.clear();
   testTime += ackUnit - 1;
-  loop1();
+  serviceCommandAck(testTime);
   assert(sounding);
   testTime++;
-  loop1();
+  serviceCommandAck(testTime);
   assert(!sounding);
-  testTime += 3 * ackUnit - 1;
-  loop1();
+  testTime += ackUnit;
+  serviceCommandAck(testTime);
+  assert(sounding);
+  testTime += 3 * ackUnit;
+  serviceCommandAck(testTime);
   assert(!sounding);
-  testTime++;
-  loop1();
+  testTime += ackUnit;
+  serviceCommandAck(testTime);
   assert(sounding);
   testTime += ackUnit;
-  loop1();
+  serviceCommandAck(testTime);
   assert(!sounding && commandAckPhase == 0);
+  assert((timingOutput == std::vector<char>{'t', 'T', 't', 'T', 't'}));
 
   resetOnlineFixture();
   keyCharacter("-.-.-", unit);
@@ -1529,13 +1601,17 @@ void testKeyDownOutput() {
     assert(timingOutput.size() >= 2 && timingOutput[0] == 'k' && timingOutput[1] == 't');
 
     timingOutput.clear();
-    startCommandAck();
-    for (int i = 0; i < 3; i++) {
-      testTime += commandAckDitUs * (commandAckPhase == 2 ? 3 : 1);
+    startCommandAck(true);
+    while (commandAckPhase) {
+      unsigned long duration = commandAckDitUs;
+      if (commandAckPhase == 1 && commandAckPattern[commandAckElement] == '-') {
+        duration *= 3;
+      }
+      testTime += duration;
       serviceCommandAck(testTime);
     }
     assert(!keyOutput && !sounding && commandAckPhase == 0);
-    assert((timingOutput == std::vector<char>{'T', 't', 'T', 't'}));
+    assert((timingOutput == std::vector<char>{'T', 't', 'T', 't', 'T', 't'}));
   }
 
   startPaddles();
@@ -1717,6 +1793,58 @@ void testReferencePhaseContinuity() {
   assert(referenceWaveHigh && referenceNextUs == testTime + 80000);
 }
 
+void testWordGapRelock() {
+  const unsigned long unit = 80000;
+  for (bool online : {false, true}) {
+    for (unsigned long start : {1000000UL, ~0UL - 100000UL}) {
+      for (unsigned long gap : {5 * unit, 5 * unit + 1, 7 * unit + unit / 4}) {
+        resetFixture();
+        keyboardEpoch = online ? 1 : 0;
+        keyboardState.store(keyboardEpoch);
+        testTime = start;
+        testKey = LOW;
+        loop1();
+        testTime = start + unit;
+        testKey = HIGH;
+        loop1();
+        testTime = start + 5 * unit;
+        loop1(); // Finish the character before the next key-down.
+        phaseError = 0.3f;
+        int priorSpeedCount = speedCount;
+        assert(edgeCount == 2);
+
+        testTime = start + unit + gap;
+        testKey = LOW;
+        loop1();
+        assert(edgeCount == 3 && speedCount == priorSpeedCount);
+        if (gap > 5 * unit) {
+          assert(fabsf(phaseError - 0.3f) < 0.00001f);
+          assert(referenceWaveHigh && referenceNextUs == testTime + unit);
+          const Edge& edge = edges[edgeIdx(edgeCount - 1)];
+          assert(edge.t == testTime && edge.referenceNextUs == testTime + unit);
+          testTime += unit;
+          testKey = HIGH;
+          loop1();
+          assert(fabsf(phaseError - 0.24f) < 0.00001f);
+        } else {
+          assert(fabsf(phaseError - 0.24f) < 0.00001f);
+        }
+      }
+    }
+  }
+
+  startPaddles();
+  unsigned long start = lastEdgeUs;
+  paddleInputs(HIGH, HIGH);
+  testTime = start + 3 * unit;
+  loop1();
+  phaseError = 0.3f;
+  testTime = lastEdgeUs + 7 * unit - DEBOUNCE_US;
+  paddleInputs(LOW, HIGH);
+  assert(sounding && referenceWaveHigh && referenceNextUs == testTime + unit);
+  assert(fabsf(phaseError - 0.3f) < 0.00001f && edgeCount == 3);
+}
+
 void testReferenceQuality() {
   for (unsigned long start : {1000000UL, ~0UL - 100000UL}) {
     for (bool down : {false, true}) {
@@ -1838,10 +1966,12 @@ int main() {
   testKeyDownOutput();
   testReferenceOutput();
   testReferencePhaseContinuity();
+  testWordGapRelock();
   testReferenceQuality();
   testRepeatedVAcquisition();
   testMetronomeDisplay();
   testSpeed();
+  testParisSpeedAcquisition();
   testCoreIsolationAndSnapshots();
   testUsbRouting();
   testHelpCommand();
