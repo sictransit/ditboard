@@ -72,12 +72,15 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
     its colour goes green → red with your phase error. Offline, it instead blinks blue, one second on / one second off,
   - after each character a **trace** on the OLED shows your key above a dit-train square wave,
   - the status row shows **WPM** and **Q %** (quality).
+- **Callsign practice:** offline, key `<CMD> G` to generate a callsign-like exercise and receive
+  copy and straight-key timing feedback. See [Callsign practice](#callsign-practice).
 - **Command mode:** `<CMD>` (`-.-.-`) followed by one character selects a command
   (`U D L R H E X T N` = up, down, left, right, home, end, delete, tab, enter). These send real USB keys only online;
   labels such as `<UP>` appear only on Serial/OLED. `C` (`-.-.`) toggles an alternate Ctrl mode:
   straight-key marks and paddle dits hold left Ctrl; paddle dahs hold right Ctrl. Text decoding continues
   locally, but does not type while this mode is active. Repeating `<CMD> C` returns to text mode.
   `<CMD> F` (`..-.`) / `<CMD> S` (`...`) raise / lower the paddle keyer speed by 5 WPM (3-48 WPM; paddle mode only).
+  `<CMD> G` (`--.`) starts callsign practice while offline; when online it shows `<OFF>` and sounds `?`.
   `<CMD>` followed by `?` (`..--..`) prints firmware version, author, hardware target and the Morse/command
   legend on Serial, and types it over USB when online, connected, and in text mode; the OLED shows `<HELP>`.
   The hardware identification describes the configured target, not a
@@ -97,7 +100,7 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
 ### The display (128×64 OLED, SH1106)
 
 At boot and when `<SK>` takes the keyboard offline, the OLED shows DitBoard, the firmware version,
-attribution, and the `VVV`/`<SK>` controls. Entering idle clears the displayed text and trace history;
+attribution, the `VVV`/`<SK>` controls, and the practice command. Entering idle clears the displayed text and trace history;
 the next decoded output switches to the normal layout below with fresh text and keying history.
 
 The status row begins with `OFF` while offline and `CW` while online. WPM and Q remain local feedback in both modes.
@@ -123,6 +126,35 @@ should go up, with vertical edges joining the levels. A correctly aligned dit sp
 low-high-low. This display polarity does not change the active-high GP11 reference output.
 Early, late, short or long key bars stand out against those reference edges. The reference
 wave is blank before its first recorded edge and after a pause.
+
+---
+
+### Callsign practice
+
+With the keyboard **offline**, send `<CMD>` (`-.-.-`), then `G` (`--.`) within the usual command
+window. The OLED shows a generated callsign-like target. Send it as one word and pause for more
+than five estimated dits to finish the attempt. The display shows the decoded attempt and:
+
+- `CHECK COPY` if the decoded text does not match;
+- `AVG DAHS SHORT` or `AVG DAHS LONG` for a correct straight-key attempt whose average dah-to-dit
+  ratio is below 2.65 or above 3.5, respectively; or
+- `COPY OK` for a correct attempt without that timing indication. This does not guarantee perfect timing.
+
+Timing feedback requires at least four dits and two dahs and compares the attempt's measured mean
+mark lengths; it is not the phase-based Q score. It is an indication, not a diagnosis of individual
+marks. Paddle-generated marks are not judged. The decoder still uses the current speed estimate, so
+an unfamiliar initial speed can result in incorrect decoding.
+
+Send the same target again to retry, or use `<CMD> G` to discard the attempt and generate the next
+target. `<SK>` exits to the offline idle screen. USB typing stays disabled throughout practice and
+`VVV` is treated as an attempt, not an activation sequence. Other commands are unavailable during
+practice; set paddle speed before entering. A gap over five dits ends an attempt, including a partial
+one, and backspace is not an edit operation in this mode.
+
+Targets combine a small selection of prefixes, a digit, and three random letters. They are practice
+examples, not validated or guaranteed unassigned callsigns. No callsign list, progress, or settings
+are saved. Practice snapshots use the existing bounded output queue; if it overflows, the normal
+`<OVF>`/Serial warning applies and a display update can be lost.
 
 ---
 
@@ -566,6 +598,7 @@ text/command routing, paddle startup detection, held and squeezed contacts, elem
 spacing scores, word-gap phase re-locking, command expiry at word gaps, in-progress selectors, rearming and timer wrap,
 boot-offline behavior, VVV reset rules, SK precedence, exact blue blink intervals,
 pending-key release and session invalidation during queue overflow or rapid reactivation.
+Callsign-practice tests cover offline entry, retries, timing feedback, `VVV` isolation and exit.
 Reference tests reproduce the scope's short-pulse sequence, check steady half-periods across timer wrap,
 and verify that GP11, the online RGB LED and OLED reference snapshots agree.
 Mocks do not validate physical timing, SDK queue contention or host USB enumeration.

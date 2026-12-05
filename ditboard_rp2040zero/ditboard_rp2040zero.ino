@@ -38,6 +38,7 @@ std::atomic<unsigned int> keyboardState{0};
 std::atomic<bool> ctrlMode{false};
 std::atomic<uint8_t> ctrlModifiers{0};        // bit 0 = left Ctrl, bit 1 = right Ctrl
 std::atomic<int> speedDeltaWpm{0};            // core 0 requests, core 1 applies in paddle mode
+std::atomic<unsigned int> practiceState{0};   // odd = active; changes on entry and exit
 
 // SH1106 128x64, I2C, "F" = full frame buffer in RAM (1 KB). Uses the hardware I2C
 // object Wire (I2C0); its pins are set in setup() before the display is started.
@@ -97,6 +98,17 @@ int consecutiveOfflineVs = 0;
 const unsigned long OFFLINE_BLINK_US = 1000000;
 unsigned long offlineBlinkT = 0;
 bool offlineBlueOn = true;
+
+// ---- callsign practice (core 1 only) ----
+unsigned int practiceSession = 0;
+uint32_t practiceRandom = 0;
+char practiceTarget[8], practiceAttempt[8];
+int practiceLength = 0;
+bool practiceOverflow = false, practiceFinished = false;
+float practiceDitSum = 0, practiceDahSum = 0;
+int practiceDitCount = 0, practiceDahCount = 0;
+float symbolDitSum = 0, symbolDahSum = 0;
+int symbolDitCount = 0, symbolDahCount = 0;
 
 // ---- confidence-based speed tracking (core 1 only) ----
 const int SPEED_WINDOW = 8, SPEED_INLIERS = 7, SPEED_CONFIRM = 3;
@@ -420,6 +432,7 @@ queue_t outputQueue;
 unsigned int reportedOutputDropped = 0; // core 0 only
 unsigned int usbEpoch = 0;         // core 0's last observed keyboard session
 unsigned int displayResetEpoch = 0; // most recent offline transition observed by core 0
+unsigned int displayPracticeState = 0;
 float displayDitUs = 80000.0f, displayPhaseErrorDits = Q_GOOD;
 Edge displayEdges[EDGE_N];
 int displayEdgeCount = 0;
@@ -447,6 +460,94 @@ bool postOutput(const char* text, bool command, bool trace, bool usb) {
     return false;
   }
   return true;
+}
+
+void resetPracticeAttempt() {
+  practiceAttempt[0] = 0;
+  practiceLength = 0;
+  practiceOverflow = practiceFinished = false;
+  practiceDitSum = practiceDahSum = 0;
+  practiceDitCount = practiceDahCount = 0;
+}
+
+uint32_t nextPracticeRandom() {
+  practiceRandom ^= practiceRandom << 13;
+  practiceRandom ^= practiceRandom >> 17;
+  practiceRandom ^= practiceRandom << 5;
+  return practiceRandom;
+}
+
+bool postPractice(const char* feedback) {
+  OutputEvent event{};
+  event.practice = true;
+  event.practiceSession = practiceSession;
+  event.keyboardEpoch = keyboardEpoch;
+  snprintf(event.practiceTarget, sizeof event.practiceTarget, "%s", practiceTarget);
+  snprintf(event.practiceAttempt, sizeof event.practiceAttempt, "%s", practiceAttempt);
+  snprintf(event.practiceFeedback, sizeof event.practiceFeedback, "%s", feedback);
+  if (!queue_try_add(&outputQueue, &event)) {
+    outputDropped.store(outputDropped.load(std::memory_order_relaxed) + 1,
+                        std::memory_order_release);
+    return false;
+  }
+  return true;
+}
+
+void startPractice() {
+  if (!(practiceSession & 1)) {
+    practiceSession++;
+    practiceState.store(practiceSession, std::memory_order_release);
+    consecutiveOfflineVs = 0;
+  }
+  if (!practiceRandom) {
+    practiceRandom = (uint32_t)micros() | 1u;
+  }
+  const char* prefixes[] = {"SM", "K", "G", "DL", "VK", "JA"};
+  const char* prefix = prefixes[nextPracticeRandom() % (sizeof prefixes / sizeof prefixes[0])];
+  int digit = nextPracticeRandom() % 10;
+  char a = 'A' + nextPracticeRandom() % 26;
+  char b = 'A' + nextPracticeRandom() % 26;
+  char c = 'A' + nextPracticeRandom() % 26;
+  snprintf(practiceTarget, sizeof practiceTarget, "%s%d%c%c%c", prefix, digit, a, b, c);
+  resetPracticeAttempt();
+  postPractice("SEND CALL");
+}
+
+void finishPracticeAttempt() {
+  practiceFinished = true;
+  const char* feedback = "CHECK COPY";
+  if (!practiceOverflow && !strcmp(practiceAttempt, practiceTarget)) {
+    feedback = "COPY OK";
+    if (!paddleMode && practiceDitCount >= 4 && practiceDahCount >= 2 && practiceDitSum > 0) {
+      float ratio = (practiceDahSum / practiceDahCount) / (practiceDitSum / practiceDitCount);
+      if (ratio < 2.65f) {
+        feedback = "AVG DAHS SHORT";
+      } else if (ratio > 3.5f) {
+        feedback = "AVG DAHS LONG";
+      }
+    }
+  }
+  postPractice(feedback);
+}
+
+void addPracticeSymbol(const char* text) {
+  if (practiceFinished) {
+    resetPracticeAttempt();
+  }
+  if (practiceLength < (int)sizeof practiceAttempt - 1) {
+    bool alphanumeric = text[0] && !text[1] &&
+                        ((text[0] >= 'A' && text[0] <= 'Z') ||
+                         (text[0] >= '0' && text[0] <= '9'));
+    practiceAttempt[practiceLength++] = alphanumeric ? text[0] : '?';
+    practiceAttempt[practiceLength] = 0;
+  } else {
+    practiceOverflow = true;
+  }
+  practiceDitSum += symbolDitSum;
+  practiceDahSum += symbolDahSum;
+  practiceDitCount += symbolDitCount;
+  practiceDahCount += symbolDahCount;
+  postPractice(practiceOverflow ? "TOO LONG" : "SENDING");
 }
 
 // The nearest matching-polarity transition is the previous edge when the wave
@@ -550,16 +651,33 @@ void drawIdle() {
   displayEdgeCount = 0;
   char ver[COLS + 1];
   snprintf(ver, sizeof ver, "v%s", FIRMWARE_VERSION);
-  const char* rows[5] = {"DITBOARD", ver, "(c) SM5SYO / Mike", "VVV  = keyboard ON",
-                         "<SK> = keyboard OFF"};
+  const char* rows[6] = {"DITBOARD", ver, "(c) SM5SYO / Mike", "VVV  = keyboard ON",
+                         "<SK> = keyboard OFF", "<CMD> G = practice"};
   u8g2.clearBuffer();
   u8g2.setFont(u8g2_font_6x10_tf);
-  for (int i = 0; i < 5; i++) {
+  for (int i = 0; i < 6; i++) {
     u8g2.drawStr(0, i * 10, rows[i]);
   }
   u8g2.setFont(DISPLAY_FONT);
   markPages(0, 63);
   idleScreen = true;
+}
+
+void drawPractice(const char* target, const char* attempt, const char* feedback) {
+  char row[22];
+  idleScreen = false;
+  u8g2.clearBuffer();
+  u8g2.setFont(u8g2_font_6x10_tf);
+  u8g2.drawStr(0, 0, "CALLSIGN PRACTICE");
+  snprintf(row, sizeof row, "SEND: %s", target);
+  u8g2.drawStr(0, 10, row);
+  snprintf(row, sizeof row, "GOT:  %s", attempt);
+  u8g2.drawStr(0, 20, row);
+  u8g2.drawStr(0, 30, feedback);
+  u8g2.drawStr(0, 40, "RETRY / <CMD> G NEXT");
+  u8g2.drawStr(0, 50, "<SK>: exit");
+  u8g2.setFont(DISPLAY_FONT);
+  markPages(0, 63);
 }
 
 void leaveIdle() {
@@ -865,6 +983,7 @@ void sendHelp(bool usb) {
                 "U ..- Up\nD -.. Down\nL .-.. Left\nR .-. Right\n"
                 "H .... Home\nE . End\nX -..- Delete\nT - Tab\nN -. Enter\n"
                 "C -.-. Toggle CTRL mode\nF ..-. Paddle +5 WPM\nS ... Paddle -5 WPM\n"
+                "G --. Callsign practice (offline)\n"
                 "? ..--.. Help\n"
                 "VVV (...- ...- ...-) Online; <SK> (...-.-) Offline\n";
   }
@@ -1003,29 +1122,48 @@ bool handleOfflineActivation(const char* text) {
 void publishDecodedSymbol(const char* text, bool printable) {
   bool special = false;
   if (!strcmp(text, "<SK>")) {
+    if (practiceSession & 1) {
+      practiceSession++;
+      practiceState.store(practiceSession, std::memory_order_release);
+    }
     setKeyboardOnline(false);
     special = true;
     postOutput(text, false, true, false);
     edgeHead = edgeCount = 0;
-  } else if (handleOfflineActivation(text)) {
+  } else if (!(practiceSession & 1) && handleOfflineActivation(text)) {
     special = true;
     postOutput(text, false, true, false);
   } else {
     if (!strcmp(text, "<CMD>")) {
       awaitingCommandSelector = true;
       special = true;
-      postOutput("", true, true, false);
+      if (!(practiceSession & 1)) {
+        postOutput("", true, true, false);
+      }
     } else if (awaitingCommandSelector) {
       awaitingCommandSelector = false;
       special = true;
-      if (postOutput(text, true, true, true)) {
+      if (!strcmp(text, "G")) {
+        if (keyboardEpoch & 1) {
+          postOutput("<OFF>", false, true, false);
+          startCommandAck(false);
+        } else {
+          startPractice();
+          startCommandAck(true);
+        }
+      } else if (practiceSession & 1) {
+        postPractice("USE G OR SK");
+        startCommandAck(false);
+      } else if (postOutput(text, true, true, true)) {
         startCommandAck(commandIndex(text[0]) >= 0);
       }
+    } else if (practiceSession & 1) {
+      addPracticeSymbol(text);
     } else {
       postOutput(text, false, true, true);
     }
   }
-  pendingWordSpace = !special && printable;
+  pendingWordSpace = !special && (printable || (practiceSession & 1));
 }
 
 // Decode one completed Morse pattern and publish its output snapshot.
@@ -1040,6 +1178,8 @@ void flushChar() {
   }
   publishDecodedSymbol(text, isPrintableAscii(text));
   symbolLength = 0;
+  symbolDitSum = symbolDahSum = 0;
+  symbolDitCount = symbolDahCount = 0;
 }
 
 void setup() {
@@ -1123,27 +1263,47 @@ void loop() {
   serviceScreenshot();
 #endif
   syncKeyboardState();
+  unsigned int currentPractice = practiceState.load(std::memory_order_acquire);
+  if (currentPractice != displayPracticeState) {
+    if ((displayPracticeState & 1) && !(currentPractice & 1) && !(usbEpoch & 1)) {
+      drawIdle();
+    }
+    displayPracticeState = currentPractice;
+  }
   reportDroppedOutput();
   OutputEvent event;
   if (queue_try_remove(&outputQueue, &event)) {
-    processOutputText(event.text, event.command, event.usb, event.keyboardEpoch,
-                      event.ditUs, event.phaseErrorDits);
-    if (event.trace) {
-      displayEdgeCount = event.edgeCount;
-      for (int i = 0; i < event.edgeCount; i++) {
-        displayEdges[i] = event.edges[i];
+    if (event.practice) {
+      if (event.practiceSession == practiceState.load(std::memory_order_acquire) &&
+          (event.practiceSession & 1)) {
+        drawPractice(event.practiceTarget, event.practiceAttempt, event.practiceFeedback);
+        Serial.print("\nPractice: ");
+        Serial.print(event.practiceTarget);
+        Serial.print(" / ");
+        Serial.print(event.practiceAttempt);
+        Serial.print(" / ");
+        Serial.print(event.practiceFeedback);
       }
-      renderTrace(event.t);
-    }
-    // Older queued output and the shutdown event must not restore cleared history.
-    bool beforeReset = (int32_t)(event.keyboardEpoch - displayResetEpoch) < 0;
-    bool shutdown = !strcmp(event.text, "<SK>");
-    if (beforeReset || (shutdown && event.keyboardEpoch == displayResetEpoch) ||
-        (!(usbEpoch & 1) &&
-         (event.keyboardEpoch != usbEpoch || shutdown))) {
-      drawIdle();
-      if (usbEpoch & 1) {
-        leaveIdle();
+    } else {
+      processOutputText(event.text, event.command, event.usb, event.keyboardEpoch,
+                        event.ditUs, event.phaseErrorDits);
+      if (event.trace) {
+        displayEdgeCount = event.edgeCount;
+        for (int i = 0; i < event.edgeCount; i++) {
+          displayEdges[i] = event.edges[i];
+        }
+        renderTrace(event.t);
+      }
+      // Older queued output and the shutdown event must not restore cleared history.
+      bool beforeReset = (int32_t)(event.keyboardEpoch - displayResetEpoch) < 0;
+      bool shutdown = !strcmp(event.text, "<SK>");
+      if (beforeReset || (shutdown && event.keyboardEpoch == displayResetEpoch) ||
+          (!(usbEpoch & 1) &&
+           (event.keyboardEpoch != usbEpoch || shutdown))) {
+        drawIdle();
+        if (usbEpoch & 1) {
+          leaveIdle();
+        }
       }
     }
   }
@@ -1232,6 +1392,15 @@ void handleKeyRelease(unsigned long nowUs, unsigned long markUs) {
   ctrlModifiers.store(0, std::memory_order_release);
   anchorDown = false;
   bool dah = paddleMode ? paddleDah : markUs > 2 * ditUs;
+  if ((practiceSession & 1) && !paddleMode) {
+    if (dah) {
+      symbolDahSum += markUs;
+      symbolDahCount++;
+    } else {
+      symbolDitSum += markUs;
+      symbolDitCount++;
+    }
+  }
   if (paddleMode) {
     pushEdge(nowUs);
     updatePixel(nowUs, (keyboardEpoch & 1) != 0);
@@ -1266,7 +1435,11 @@ void processKeyUpTimeouts(unsigned long nowUs, unsigned long gapUs) {
   if (symbolLength > 0 && gapUs > 2.5 * ditUs) {
     flushChar();
   } else if (pendingWordSpace && gapUs > 5 * ditUs) {
-    postOutput(" ", false, false, true);
+    if (practiceSession & 1) {
+      finishPracticeAttempt();
+    } else {
+      postOutput(" ", false, false, true);
+    }
     pendingWordSpace = false;
   }
   if (awaitingCommandSelector && symbolLength == 0 && gapUs > 5 * ditUs) {

@@ -245,6 +245,12 @@ void resetFixture() {
   queue_init(&outputQueue, sizeof(OutputEvent), OUTPUT_N);
   outputDropped.store(0);
   keyboardState.store(0);
+  practiceState.store(0);
+  practiceSession = displayPracticeState = 0;
+  practiceRandom = 0;
+  resetPracticeAttempt();
+  symbolDitSum = symbolDahSum = 0;
+  symbolDitCount = symbolDahCount = 0;
   usbEpoch = 0;
   displayResetEpoch = 0;
   reportedOutputDropped = 0;
@@ -376,7 +382,7 @@ void testMetronomeDisplay() {
   assert(dirty == 0x03 && u8g2.font == u8g2_font_7x13_tf);
   assert(displayText.back().second.size() * CHAR_W <= 128);
   drawIdle();
-  assert(u8g2.font == u8g2_font_7x13_tf && displayText.back().first == 40);
+  assert(u8g2.font == u8g2_font_7x13_tf && displayText.back().first == 50);
 
   auto lit = [](int x, int y) {
     return (u8g2.buffer[(y / 8) * 128 + x] & (1 << (y % 8))) != 0;
@@ -1158,9 +1164,9 @@ void testOfflineIdleScreen() {
   assert(idleScreen && serialText.find("<SK>") != std::string::npos);
   assert(lines[0][0] == 0 && lines[1][0] == 0);
   assert(curLine == 0 && col == 0 && displayEdgeCount == 0);
-  assert(displayText.size() >= 5);
-  assert(displayText[displayText.size() - 5].second == "DITBOARD");
-  assert(displayText.back().second == "<SK> = keyboard OFF");
+  assert(displayText.size() >= 6);
+  assert(displayText[displayText.size() - 6].second == "DITBOARD");
+  assert(displayText.back().second == "<CMD> G = practice");
 
   decode("-...");
   drainOutput();
@@ -1924,6 +1930,119 @@ void testRepeatedVAcquisition() {
   assert(outputDropped.load() == 0);
 }
 
+void practiceCharacter(const char* pattern, unsigned long dahUs) {
+  testCore = 1;
+  for (const char* p = pattern; *p; p++) {
+    testTime += 80000;
+    testKey = LOW;
+    loop1();
+    testTime += *p == '-' ? dahUs : 80000;
+    testKey = HIGH;
+    loop1();
+  }
+  testTime += 240000;
+  loop1();
+  drainOutput();
+}
+
+void testCallsignPractice() {
+  resetFixture();
+  decode("-.-.-");
+  decode("--.");
+  drainOutput();
+  assert((practiceSession & 1) && !(keyboardEpoch & 1));
+  assert(strlen(practiceTarget) >= 5 && strlen(practiceTarget) <= 6);
+  assert(serialText.find("SEND CALL") != std::string::npos);
+  assert(reports.empty());
+
+  strcpy(practiceTarget, "S1A");
+  practiceCharacter("...", 192000);
+  practiceCharacter(".----", 192000);
+  practiceCharacter(".-", 192000);
+  testCore = 1;
+  testTime = lastEdgeUs + (unsigned long)(6 * ditUs);
+  loop1();
+  drainOutput();
+  assert(practiceFinished && std::string(practiceAttempt) == "S1A");
+  assert(serialText.find("DAHS SHORT") != std::string::npos);
+  assert(reports.empty());
+
+  practiceCharacter("...", 240000);
+  practiceCharacter(".----", 240000);
+  practiceCharacter(".-", 240000);
+  testCore = 1;
+  testTime = lastEdgeUs + (unsigned long)(6 * ditUs);
+  loop1();
+  drainOutput();
+  assert(serialText.find("COPY OK") != std::string::npos);
+
+  serialText.clear();
+  practiceCharacter("...", 304000);
+  practiceCharacter(".----", 304000);
+  practiceCharacter(".-", 304000);
+  testCore = 1;
+  testTime = lastEdgeUs + (unsigned long)(6 * ditUs);
+  loop1();
+  drainOutput();
+  assert(serialText.find("AVG DAHS LONG") != std::string::npos);
+
+  practiceCharacter("...-", 240000);
+  practiceCharacter("...-", 240000);
+  practiceCharacter("...-", 240000);
+  testCore = 1;
+  testTime = lastEdgeUs + (unsigned long)(6 * ditUs);
+  loop1();
+  drainOutput();
+  assert(!(keyboardEpoch & 1) && std::string(practiceAttempt) == "VVV");
+  assert(serialText.find("CHECK COPY") != std::string::npos && reports.empty());
+
+  decode("........");
+  testTime += (unsigned long)(6 * ditUs);
+  processKeyUpTimeouts(testTime, (unsigned long)(6 * ditUs));
+  drainOutput();
+  assert(practiceFinished && std::string(practiceAttempt) == "?");
+
+  decode("-.-.-");
+  decode("--.");
+  drainOutput();
+  assert((practiceSession & 1) && practiceLength == 0 && !practiceFinished);
+  strcpy(practiceTarget, "S1A");
+  strcpy(practiceAttempt, "S1A");
+  practiceDitCount = 4;
+  practiceDahCount = 2;
+  practiceDitSum = 320000;
+  practiceDahSum = 384000;
+  paddleMode = true;
+  serialText.clear();
+  finishPracticeAttempt();
+  drainOutput();
+  assert(serialText.find("COPY OK") != std::string::npos);
+  assert(serialText.find("DAHS SHORT") == std::string::npos);
+  paddleMode = false;
+  decode("...-.-");
+  drainOutput();
+  assert(!(practiceSession & 1) && idleScreen && !(keyboardEpoch & 1));
+  decode("...-");
+  decode("...-");
+  decode("...-");
+  drainOutput();
+  assert(keyboardEpoch & 1);
+
+  resetOnlineFixture();
+  decode("-.-.-");
+  decode("--.");
+  drainOutput();
+  assert(!(practiceSession & 1) && (keyboardEpoch & 1));
+  assert(serialText.find("<OFF>") != std::string::npos && reports.empty());
+
+  resetFixture();
+  decode("-.-.-");
+  decode("--.");
+  decode("...-.-");
+  drainOutput();
+  assert(idleScreen && serialText.find("SEND CALL") == std::string::npos);
+}
+
 int main() {
   outputReady.store(false);
   std::thread timingSetup([] { testCore = 1; setup1(); });
@@ -1934,7 +2053,7 @@ int main() {
   assert(keyboardEpoch == 0 && reports.empty() && pixelRgb == 255);
   assert(!keyOutput);
   assert(idleScreen && displayHorizontalLines == 0);
-  assert(displayText.size() == 5 && displayText[0].second == "DITBOARD");
+  assert(displayText.size() == 6 && displayText[0].second == "DITBOARD");
   assert(displayText[2].second == "(c) SM5SYO / Mike");
   displayText.clear();
   processOutputText("A", false, false, 0, 80000, Q_GOOD);
@@ -1969,6 +2088,7 @@ int main() {
   testWordGapRelock();
   testReferenceQuality();
   testRepeatedVAcquisition();
+  testCallsignPractice();
   testMetronomeDisplay();
   testSpeed();
   testParisSpeedAcquisition();
