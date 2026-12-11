@@ -72,7 +72,7 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
     its colour goes green → red with your phase error. Offline, it instead blinks blue, one second on / one second off,
   - after each character a **trace** on the OLED shows your key above a dit-train square wave,
   - the status row shows **WPM** and **Q %** (quality).
-- **Callsign practice:** offline, key `<CMD> G` to generate a callsign-like exercise and receive
+- **Callsign practice:** offline, key `<CMD> P` to generate a callsign-like exercise and receive
   copy and straight-key timing feedback. See [Callsign practice](#callsign-practice).
 - **Command mode:** `<CMD>` (`-.-.-`) followed by one character selects a command
   (`U D L R H E X T N` = up, down, left, right, home, end, delete, tab, enter). These send real USB keys only online;
@@ -80,7 +80,7 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
   straight-key marks and paddle dits hold left Ctrl; paddle dahs hold right Ctrl. Text decoding continues
   locally, but does not type while this mode is active. Repeating `<CMD> C` returns to text mode.
   `<CMD> F` (`..-.`) / `<CMD> S` (`...`) raise / lower the paddle keyer speed by 5 WPM (3-48 WPM; paddle mode only).
-  `<CMD> G` (`--.`) starts callsign practice while offline; when online it shows `<OFF>` and sounds `?`.
+  `<CMD> P` (`.--.`) starts callsign practice while offline; when online it shows `<OFF>` and sounds `?`.
   `<CMD>` followed by `?` (`..--..`) prints firmware version, author, hardware target and the Morse/command
   legend on Serial, and types it over USB when online, connected, and in text mode; the OLED shows `<HELP>`.
   The hardware identification describes the configured target, not a
@@ -131,7 +131,7 @@ wave is blank before its first recorded edge and after a pause.
 
 ### Callsign practice
 
-With the keyboard **offline**, send `<CMD>` (`-.-.-`), then `G` (`--.`) within the usual command
+With the keyboard **offline**, send `<CMD>` (`-.-.-`), then `P` (`.--.`) within the usual command
 window. The OLED shows a generated callsign-like target. Send it as one word and pause for more
 than five estimated dits to finish the attempt. The display shows the decoded attempt and:
 
@@ -145,7 +145,7 @@ mark lengths; it is not the phase-based Q score. It is an indication, not a diag
 marks. Paddle-generated marks are not judged. The decoder still uses the current speed estimate, so
 an unfamiliar initial speed can result in incorrect decoding.
 
-Send the same target again to retry, or use `<CMD> G` to discard the attempt and generate the next
+Send the same target again to retry, or use `<CMD> P` to discard the attempt and generate the next
 target. `<SK>` exits to the offline idle screen. USB typing stays disabled throughout practice and
 `VVV` is treated as an attempt, not an activation sequence. Other commands are unavailable during
 practice; set paddle speed before entering. A gap over five dits ends an attempt, including a partial

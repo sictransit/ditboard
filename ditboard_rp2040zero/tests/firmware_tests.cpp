@@ -1166,7 +1166,7 @@ void testOfflineIdleScreen() {
   assert(curLine == 0 && col == 0 && displayEdgeCount == 0);
   assert(displayText.size() >= 6);
   assert(displayText[displayText.size() - 6].second == "DITBOARD");
-  assert(displayText.back().second == "<CMD> G = practice");
+  assert(displayText.back().second == "<CMD> P = practice");
 
   decode("-...");
   drainOutput();
@@ -1948,7 +1948,7 @@ void practiceCharacter(const char* pattern, unsigned long dahUs) {
 void testCallsignPractice() {
   resetFixture();
   decode("-.-.-");
-  decode("--.");
+  decode(".--.");
   drainOutput();
   assert((practiceSession & 1) && !(keyboardEpoch & 1));
   assert(strlen(practiceTarget) >= 5 && strlen(practiceTarget) <= 6);
@@ -2003,7 +2003,7 @@ void testCallsignPractice() {
   assert(practiceFinished && std::string(practiceAttempt) == "?");
 
   decode("-.-.-");
-  decode("--.");
+  decode(".--.");
   drainOutput();
   assert((practiceSession & 1) && practiceLength == 0 && !practiceFinished);
   strcpy(practiceTarget, "S1A");
@@ -2030,14 +2030,14 @@ void testCallsignPractice() {
 
   resetOnlineFixture();
   decode("-.-.-");
-  decode("--.");
+  decode(".--.");
   drainOutput();
   assert(!(practiceSession & 1) && (keyboardEpoch & 1));
   assert(serialText.find("<OFF>") != std::string::npos && reports.empty());
 
   resetFixture();
   decode("-.-.-");
-  decode("--.");
+  decode(".--.");
   decode("...-.-");
   drainOutput();
   assert(idleScreen && serialText.find("SEND CALL") == std::string::npos);

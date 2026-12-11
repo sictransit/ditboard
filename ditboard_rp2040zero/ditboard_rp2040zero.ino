@@ -652,7 +652,7 @@ void drawIdle() {
   char ver[COLS + 1];
   snprintf(ver, sizeof ver, "v%s", FIRMWARE_VERSION);
   const char* rows[6] = {"DITBOARD", ver, "(c) SM5SYO / Mike", "VVV  = keyboard ON",
-                         "<SK> = keyboard OFF", "<CMD> G = practice"};
+                         "<SK> = keyboard OFF", "<CMD> P = practice"};
   u8g2.clearBuffer();
   u8g2.setFont(u8g2_font_6x10_tf);
   for (int i = 0; i < 6; i++) {
@@ -674,7 +674,7 @@ void drawPractice(const char* target, const char* attempt, const char* feedback)
   snprintf(row, sizeof row, "GOT:  %s", attempt);
   u8g2.drawStr(0, 20, row);
   u8g2.drawStr(0, 30, feedback);
-  u8g2.drawStr(0, 40, "RETRY / <CMD> G NEXT");
+  u8g2.drawStr(0, 40, "RETRY / <CMD> P NEXT");
   u8g2.drawStr(0, 50, "<SK>: exit");
   u8g2.setFont(DISPLAY_FONT);
   markPages(0, 63);
@@ -983,7 +983,7 @@ void sendHelp(bool usb) {
                 "U ..- Up\nD -.. Down\nL .-.. Left\nR .-. Right\n"
                 "H .... Home\nE . End\nX -..- Delete\nT - Tab\nN -. Enter\n"
                 "C -.-. Toggle CTRL mode\nF ..-. Paddle +5 WPM\nS ... Paddle -5 WPM\n"
-                "G --. Callsign practice (offline)\n"
+                "P .--. Callsign practice (offline)\n"
                 "? ..--.. Help\n"
                 "VVV (...- ...- ...-) Online; <SK> (...-.-) Offline\n";
   }
@@ -1143,7 +1143,7 @@ void publishDecodedSymbol(const char* text, bool printable) {
     } else if (awaitingCommandSelector) {
       awaitingCommandSelector = false;
       special = true;
-      if (!strcmp(text, "G")) {
+      if (!strcmp(text, "P")) {
         if (keyboardEpoch & 1) {
           postOutput("<OFF>", false, true, false);
           startCommandAck(false);
@@ -1152,7 +1152,7 @@ void publishDecodedSymbol(const char* text, bool printable) {
           startCommandAck(true);
         }
       } else if (practiceSession & 1) {
-        postPractice("USE G OR SK");
+        postPractice("USE P OR SK");
         startCommandAck(false);
       } else if (postOutput(text, true, true, true)) {
         startCommandAck(commandIndex(text[0]) >= 0);
