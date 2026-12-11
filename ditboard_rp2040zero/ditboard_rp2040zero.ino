@@ -57,7 +57,7 @@ const int DIT_TRAIN_PIN = 11; // GP11: dit-train reference (HIGH = key should be
 const uint16_t TONE_HZ = 600;                 // sidetone frequency
 const unsigned long DEBOUNCE_US = 3000;       // lockout after an accepted edge (see loop1())
 const uint8_t* const KEYBOARD_LAYOUT = KeyboardLayout_sv_SE; // match the host; use KeyboardLayout_en_US for US
-const char* const FIRMWARE_VERSION = "0.1.0";
+const char* const FIRMWARE_VERSION = "1.0.0";
 
 Adafruit_NeoPixel pixel(1, PIXEL_PIN, NEO_RGB + NEO_KHZ800);
 

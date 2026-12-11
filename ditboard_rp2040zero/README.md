@@ -64,7 +64,8 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
   Sidetone, local decoding, speed tracking, quality scoring and the OLED trace remain available offline.
 - **Speed tracking:** the dit length follows sustained, consistent mixed dit/dah keying, shown as WPM.
   Erratic tapping and isolated malformed marks do not directly pull the speed estimate around. In paddle
-  mode the speed is fixed at the dit length in effect when paddles are detected (normally 15 WPM).
+  mode the speed starts at the dit length in effect when paddles are detected (normally 15 WPM)
+  and can be adjusted with `<CMD> F` / `<CMD> S`.
 - **Paddles:** holding the tip or ring contact repeats dits or dahs; squeezing both alternates them.
   A brief opposite-paddle press during an element is remembered for the next available element.
 - **Keying coach:**
@@ -227,8 +228,7 @@ are saved. Practice snapshots use the existing bounded output queue; if it overf
   If the dah paddle is held at power-up, release it before sending the startup sequence.
 - The first ring closure selects paddles; otherwise the first successful `VVV` locks in straight-key
   mode. The selection persists through `<SK>` and subsequent activations. Power off before changing
-  key type. The paddle speed is fixed when detected; change the initial `ditUs` value in the sketch
-  to use another paddle speed.
+  key type. Paddle speed starts at the detected dit length and can be adjusted with `<CMD> F` / `<CMD> S`.
 
 ---
 
@@ -397,7 +397,8 @@ use WS2812 decoding or an optical sensor to measure actual LED behaviour.
 - **Word end:** gap longer than 5 dits → emit a space (midpoint of 3 and 7), except in gaming mode.
   Practice still uses the gap to finish an attempt.
 - **Speed:** starts at 80 ms (15 WPM), with a trusted dit length clamped to 25-400 ms (48-3 WPM).
-  **Only straight-key marks** feed the estimate; see the confidence rules below. Paddle speed remains fixed.
+  **Only straight-key marks** feed the estimate; see the confidence rules below. Paddle speed does not
+  adapt automatically; adjust it with `<CMD> F` / `<CMD> S`.
 - After `<CMD>` the next decoded non-`<CMD>` item normally selects a command; only its first character is used,
   so other prosigns map to `<?>`. `<SK>` always takes the keyboard offline instead. Another `<CMD>` rearms
   command mode. A gap longer than five estimated dits after `<CMD>`'s final release cancels it if no
@@ -542,8 +543,8 @@ live-reference speed update between edges.
 
 ## 11. Known limitations and things to know
 
-- **Paddle speed:** fixed at detection; there is no runtime speed control. Initial startup dits are
-  read as straight-key marks until the first ring closure.
+- **Paddle speed:** starts at the detected dit length and changes only by command. Initial startup dits
+  are read as straight-key marks until the first ring closure.
 - **Timing jitter:** USB and I2C run on the other core and do not directly stall key polling. Core 1 still
   has local processing costs (speed fitting, feedback and short queue copies), and both cores share memory/flash
   resources. Interrupt capture could further reduce timestamp jitter; actual timing needs hardware measurement.
@@ -560,7 +561,7 @@ live-reference speed update between edges.
 - **Unusual spacing** (e.g. Farnsworth) can show up as phase error within a word; gaps over five dits
   re-lock the phase instead.
 - **USB keyboard:** Swedish layout by default; a mismatched host layout can change punctuation. Input is sent to
-  whichever application has focus while online. USB enumeration and physical host key delivery still need hardware testing.
+  whichever application has focus while online. Host behavior may vary across systems and applications.
 - **Safety gate, not authentication:** `VVV` is a public activation sequence, not a password. Input that decodes
   as three Vs can activate it. Check Serial/OLED decoding if activation fails at an unfamiliar speed.
 - **Overflow:** elements beyond the first 15 are dropped silently; the resulting pattern decodes as `?`.
