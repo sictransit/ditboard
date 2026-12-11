@@ -80,6 +80,9 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
   straight-key marks and paddle dits hold left Ctrl; paddle dahs hold right Ctrl. Text decoding continues
   locally, but does not type while this mode is active. Repeating `<CMD> C` returns to text mode.
   `<CMD> F` (`..-.`) / `<CMD> S` (`...`) raise / lower the paddle keyer speed by 5 WPM (3-48 WPM; paddle mode only).
+  `<CMD> G` (`--.`) toggles gaming mode, which omits automatic word spaces from USB, Serial and OLED output.
+  It starts off, can be toggled online or offline, and remains in effect across online/offline transitions
+  until toggled again or the board restarts. Other keys and commands are unchanged.
   `<CMD> P` (`.--.`) starts callsign practice while offline; when online it shows `<OFF>` and sounds `?`.
   `<CMD>` followed by `?` (`..--..`) prints firmware version, author, hardware target and the Morse/command
   legend on Serial, and types it over USB when online, connected, and in text mode; the OLED shows `<HELP>`.
@@ -387,7 +390,8 @@ use WS2812 decoding or an optical sensor to measure actual LED behaviour.
 - Dots and dashes accumulate in `morseSymbol[]` (max 15 elements; extras are dropped silently). The truncated
   15-element pattern has no entry in the current Morse table, so an overlong character decodes as `?`.
 - **Character end:** gap longer than 2.5 dits → look up the pattern in the Morse table (unknown → `?`).
-- **Word end:** gap longer than 5 dits → emit a space (midpoint of 3 and 7).
+- **Word end:** gap longer than 5 dits → emit a space (midpoint of 3 and 7), except in gaming mode.
+  Practice still uses the gap to finish an attempt.
 - **Speed:** starts at 80 ms (15 WPM), with a trusted dit length clamped to 25-400 ms (48-3 WPM).
   **Only straight-key marks** feed the estimate; see the confidence rules below. Paddle speed remains fixed.
 - After `<CMD>` the next decoded non-`<CMD>` item normally selects a command; only its first character is used,

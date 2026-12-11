@@ -260,6 +260,7 @@ void resetFixture() {
   usbModifierState = 0;
   ctrlMode.store(false);
   ctrlModifiers.store(0);
+  gamingMode = false;
   helpPosition = helpText.size();
   helpEpoch = 0;
   displayEdgeCount = 0;
@@ -700,6 +701,64 @@ void testUsbRouting() {
   assert((reports == std::vector<int>{'a',0}));
 }
 
+void testGamingMode() {
+  resetOnlineFixture();
+  decode(".-");
+  testTime += (unsigned long)(6 * ditUs);
+  loop1();
+  decode("-.-.-");
+  decode("--.");
+  decode("-...");
+  testTime += (unsigned long)(6 * ditUs);
+  loop1();
+  drainOutput();
+  assert(gamingMode && std::string(commandAckPattern) == ".-.");
+  assert(serialText == "A <GAME MODE>B");
+  assert((reports == std::vector<int>{'a', 0, ' ', 0, 'b', 0}));
+
+  decode("-...-");
+  decode("-.-.-");
+  decode("..-");
+  drainOutput();
+  assert((reports == std::vector<int>{'a', 0, ' ', 0, 'b', 0, KEY_RETURN, 0,
+                                      KEY_UP_ARROW, 0}));
+
+  decode("-.-.-");
+  decode("--.");
+  decode("-.-.");
+  testTime += (unsigned long)(6 * ditUs);
+  loop1();
+  drainOutput();
+  assert(!gamingMode && serialText.find("<GAME OFF>C ") != std::string::npos);
+  assert((reports == std::vector<int>{'a', 0, ' ', 0, 'b', 0, KEY_RETURN, 0,
+                                      KEY_UP_ARROW, 0, 'c', 0, ' ', 0}));
+
+  resetFixture();
+  decode("-.-.-");
+  decode("--.");
+  drainOutput();
+  assert(gamingMode && reports.empty());
+  decode("-.-.-");
+  decode(".--.");
+  drainOutput();
+  decode(".-");
+  testTime += (unsigned long)(6 * ditUs);
+  loop1();
+  drainOutput();
+  assert(practiceFinished && std::string(practiceAttempt) == "A");
+  decode("...-.-");
+  decode("...-");
+  decode("...-");
+  decode("...-");
+  drainOutput();
+  assert(gamingMode && (keyboardEpoch & 1));
+  decode(".");
+  testTime += (unsigned long)(6 * ditUs);
+  loop1();
+  drainOutput();
+  assert((reports == std::vector<int>{'e', 0}));
+}
+
 void testHelpCommand() {
   resetOnlineFixture();
   decode("-.-.-");
@@ -726,7 +785,8 @@ void testHelpCommand() {
   const char* commands[] = {"U ..- Up", "D -.. Down", "L .-.. Left", "R .-. Right",
                             "H .... Home", "E . End", "X -..- Delete", "T - Tab",
                             "N -. Enter", "C -.-. Toggle CTRL mode",
-                            "F ..-. Paddle +5 WPM", "S ... Paddle -5 WPM", "? ..--.. Help"};
+                            "F ..-. Paddle +5 WPM", "S ... Paddle -5 WPM",
+                            "G --. Toggle gaming mode", "? ..--.. Help"};
   for (const char* command : commands) {
     assert(helpText.find(std::string(command) + "\n") != std::string::npos);
   }
@@ -2094,6 +2154,7 @@ int main() {
   testParisSpeedAcquisition();
   testCoreIsolationAndSnapshots();
   testUsbRouting();
+  testGamingMode();
   testHelpCommand();
   testCommandFeedback();
   testCommandTimeout();

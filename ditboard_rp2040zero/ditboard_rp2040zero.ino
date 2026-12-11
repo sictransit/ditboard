@@ -983,6 +983,7 @@ void sendHelp(bool usb) {
                 "U ..- Up\nD -.. Down\nL .-.. Left\nR .-. Right\n"
                 "H .... Home\nE . End\nX -..- Delete\nT - Tab\nN -. Enter\n"
                 "C -.-. Toggle CTRL mode\nF ..-. Paddle +5 WPM\nS ... Paddle -5 WPM\n"
+                "G --. Toggle gaming mode\n"
                 "P .--. Callsign practice (offline)\n"
                 "? ..--.. Help\n"
                 "VVV (...- ...- ...-) Online; <SK> (...-.-) Offline\n";
@@ -1025,8 +1026,10 @@ const struct {
   {'H', KEY_HOME, "<HOME>"}, {'E', KEY_END, "<END>"},
   {'X', KEY_DELETE, "<DEL>"}, {'T', KEY_TAB, "<TAB>"},
   {'N', KEY_RETURN, "<ENTER>"}, {'C', 0, "<CTRL MODE>"}, {'?', 0, "<HELP>"},
-  {'F', 0, "<FASTER>"}, {'S', 0, "<SLOWER>"},
+  {'F', 0, "<FASTER>"}, {'S', 0, "<SLOWER>"}, {'G', 0, "<GAME MODE>"},
 };
+
+bool gamingMode = false;  // core 0 only; applies to output events in queue order
 
 int commandIndex(char selector) {
   for (size_t i = 0; i < sizeof COMMANDS / sizeof COMMANDS[0]; i++) {
@@ -1050,6 +1053,9 @@ void sendCommand(char c, bool usb) {
   } else if (COMMANDS[index].selector == 'F' || COMMANDS[index].selector == 'S') {
     speedDeltaWpm.fetch_add(COMMANDS[index].selector == 'F' ? 5 : -5, std::memory_order_acq_rel);
     emit(COMMANDS[index].label);
+  } else if (COMMANDS[index].selector == 'G') {
+    gamingMode = !gamingMode;
+    emit(gamingMode ? "<GAME MODE>" : "<GAME OFF>");
   } else if (COMMANDS[index].key) {
     sendKey(COMMANDS[index].key, COMMANDS[index].label, usb);
   } else {
@@ -1229,7 +1235,7 @@ void processOutputText(const char* text, bool command, bool usb, unsigned int ev
     if (text[0]) {
       sendCommand(text[0], usbEligible);
     }
-  } else if (text[0]) {
+  } else if (text[0] && !(gamingMode && !strcmp(text, " "))) {
     if (ctrlMode.load(std::memory_order_acquire)) {
       emit(text);
     } else {
