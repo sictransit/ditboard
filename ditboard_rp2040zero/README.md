@@ -74,28 +74,32 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
   - the status row shows **WPM** and **Q %** (quality).
 - **Callsign practice:** offline, key `<CMD> P` to generate a callsign-like exercise and receive
   copy and straight-key timing feedback. See [Callsign practice](#callsign-practice).
-- **Command mode:** `<CMD>` (`-.-.-`) followed by one character selects a command
-  (`U D L R H E X T N` = up, down, left, right, home, end, delete, tab, enter). These send real USB keys only online;
-  labels such as `<UP>` appear only on Serial/OLED. `C` (`-.-.`) toggles an alternate Ctrl mode:
-  straight-key marks and paddle dits hold left Ctrl; paddle dahs hold right Ctrl. Text decoding continues
-  locally, but does not type while this mode is active. Repeating `<CMD> C` returns to text mode.
-  `<CMD> F` (`..-.`) / `<CMD> S` (`...`) raise / lower the paddle keyer speed by 5 WPM (3-48 WPM; paddle mode only).
-  `<CMD> G` (`--.`) toggles gaming mode, which omits automatic word spaces from USB, Serial and OLED output.
-  It starts off, can be toggled online or offline, and remains in effect across online/offline transitions
-  until toggled again or the board restarts. Other keys and commands are unchanged.
-  `<CMD> P` (`.--.`) starts callsign practice while offline; when online it shows `<OFF>` and sounds `?`.
-  `<CMD>` followed by `?` (`..--..`) prints firmware version, author, hardware target and the Morse/command
-  legend on Serial, and types it over USB when online, connected, and in text mode; the OLED shows `<HELP>`.
-  The hardware identification describes the configured target, not a
-  detected board revision. Unknown commands show `<?>` locally, sound Morse `?` (`..--..`),
-  and send no USB key.
-  The legend follows the firmware's `MORSE` table order: letters, digits, punctuation, then prosigns and controls.
-  The RGB LED stays steady blue while waiting for and decoding the selector, even when offline.
-  An accepted command sounds Morse `R` (`.-.`) at 1.5 times the current keying speed; an unknown selector
-  sounds Morse `?` (`..--..`). Starting to key again interrupts either confirmation; command timeouts are silent.
-  Command mode expires if the selector has not started within five estimated dits of `<CMD>`'s final
-  key release. Expiry sends no word space or USB key; the next character is decoded normally.
-  Switching offline/online also clears it.
+- **Command mode:** send `<CMD>` (`-.-.-`), followed by a selector:
+
+  | Selector | Morse | Action |
+  |---|---|---|
+  | `U` / `D` | `..-` / `-..` | Up / down |
+  | `L` / `R` | `.-..` / `.-.` | Left / right |
+  | `H` / `E` | `....` / `.` | Home / end |
+  | `X` | `-..-` | Delete |
+  | `T` / `N` | `-` / `-.` | Tab / enter |
+  | `C` | `-.-.` | Toggle Ctrl mode: straight-key marks and paddle dits hold left Ctrl; paddle dahs hold right Ctrl. Decoding continues locally without typing. Repeat to return to text mode. |
+  | `F` / `S` | `..-.` / `...` | Raise / lower paddle speed by 5 WPM (3-48 WPM; paddle mode only). |
+  | `G` | `--.` | Toggle gaming mode, omitting automatic word spaces from USB, Serial and OLED. Starts off; persists across online/offline transitions until toggled again or restarted. Other keys and commands are unchanged. |
+  | `P` | `.--.` | Start callsign practice offline; online, show `<OFF>` and sound `?`. |
+  | `?` | `..--..` | Show `<HELP>` and print the firmware version, author, hardware target and Morse/command legend on Serial; also type it over USB when online, connected and in text mode. |
+
+  Navigation and editing commands send USB keys only online; labels such as `<UP>` appear only on Serial/OLED.
+  The help target is configured, not a detected board revision; its legend follows `MORSE` table order:
+  letters, digits, punctuation, then prosigns and controls.
+
+  The RGB LED stays steady blue while waiting for and decoding the selector, even offline. An accepted command
+  sounds Morse `R` (`.-.`) at 1.5 times the current keying speed. An unknown selector shows `<?>` locally,
+  sounds `?` (`..--..`) and sends no USB key. Starting to key again interrupts either confirmation.
+
+  The selector must start within five estimated dits of `<CMD>`'s final key release. A timeout is silent
+  and sends no word space or USB key; the next character is decoded normally. Switching offline/online
+  also clears command mode.
 - **Special Morse entries:** `-...-` (BT) = newline, eight dits = backspace (removes a character on the
   current display row only). Online, newline and backspace also send Enter and Backspace to the host;
   prosigns `<AR> <KN> <AS>` are shown and typed as literal text. `<SK>` is the offline control, not literal USB text.
