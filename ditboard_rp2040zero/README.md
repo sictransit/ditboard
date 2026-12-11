@@ -64,7 +64,8 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
   Sidetone, local decoding, speed tracking, quality scoring and the OLED trace remain available offline.
 - **Speed tracking:** the dit length follows sustained, consistent mixed dit/dah keying, shown as WPM.
   Erratic tapping and isolated malformed marks do not directly pull the speed estimate around. In paddle
-  mode the speed is fixed at the dit length in effect when paddles are detected (normally 15 WPM).
+  mode the speed starts at the dit length in effect when paddles are detected (normally 15 WPM)
+  and can be adjusted with `<CMD> F` / `<CMD> S`.
 - **Paddles:** holding the tip or ring contact repeats dits or dahs; squeezing both alternates them.
   A brief opposite-paddle press during an element is remembered for the next available element.
 - **Keying coach:**
@@ -72,24 +73,34 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
     its colour goes green → red with your phase error. Offline, it instead blinks blue, one second on / one second off,
   - after each character a **trace** on the OLED shows your key above a dit-train square wave,
   - the status row shows **WPM** and **Q %** (quality).
-- **Command mode:** `<CMD>` (`-.-.-`) followed by one character selects a command
-  (`U D L R H E X T N` = up, down, left, right, home, end, delete, tab, enter). These send real USB keys only online;
-  labels such as `<UP>` appear only on Serial/OLED. `C` (`-.-.`) toggles an alternate Ctrl mode:
-  straight-key marks and paddle dits hold left Ctrl; paddle dahs hold right Ctrl. Text decoding continues
-  locally, but does not type while this mode is active. Repeating `<CMD> C` returns to text mode.
-  `<CMD> F` (`..-.`) / `<CMD> S` (`...`) raise / lower the paddle keyer speed by 5 WPM (3-48 WPM; paddle mode only).
-  `<CMD>` followed by `?` (`..--..`) prints firmware version, author, hardware target and the Morse/command
-  legend on Serial, and types it over USB when online, connected, and in text mode; the OLED shows `<HELP>`.
-  The hardware identification describes the configured target, not a
-  detected board revision. Unknown commands show `<?>` locally, sound Morse `?` (`..--..`),
-  and send no USB key.
-  The legend follows the firmware's `MORSE` table order: letters, digits, punctuation, then prosigns and controls.
-  The RGB LED stays steady blue while waiting for and decoding the selector, even when offline.
-  An accepted command sounds Morse `R` (`.-.`) at 1.5 times the current keying speed; an unknown selector
-  sounds Morse `?` (`..--..`). Starting to key again interrupts either confirmation; command timeouts are silent.
-  Command mode expires if the selector has not started within five estimated dits of `<CMD>`'s final
-  key release. Expiry sends no word space or USB key; the next character is decoded normally.
-  Switching offline/online also clears it.
+- **Callsign practice:** offline, key `<CMD> P` to generate a callsign-like exercise and receive
+  copy and straight-key timing feedback. See [Callsign practice](#callsign-practice).
+- **Command mode:** send `<CMD>` (`-.-.-`), followed by a selector:
+
+  | Selector | Morse | Action |
+  |---|---|---|
+  | `U` / `D` | `..-` / `-..` | Up / down |
+  | `L` / `R` | `.-..` / `.-.` | Left / right |
+  | `H` / `E` | `....` / `.` | Home / end |
+  | `X` | `-..-` | Delete |
+  | `T` / `N` | `-` / `-.` | Tab / enter |
+  | `C` | `-.-.` | Toggle Ctrl mode: straight-key marks and paddle dits hold left Ctrl; paddle dahs hold right Ctrl. Decoding continues locally without typing. Repeat to return to text mode. |
+  | `F` / `S` | `..-.` / `...` | Raise / lower paddle speed by 5 WPM (3-48 WPM; paddle mode only). |
+  | `G` | `--.` | Toggle gaming mode, omitting automatic word spaces from USB, Serial and OLED. Starts off; persists across online/offline transitions until toggled again or restarted. Other keys and commands are unchanged. |
+  | `P` | `.--.` | Start callsign practice offline; online, show `<OFF>` and sound `?`. |
+  | `?` | `..--..` | Show `<HELP>` and print the firmware version, author, hardware target and Morse/command legend on Serial; also type it over USB when online, connected and in text mode. |
+
+  Navigation and editing commands send USB keys only online; labels such as `<UP>` appear only on Serial/OLED.
+  The help target is configured, not a detected board revision; its legend follows `MORSE` table order:
+  letters, digits, punctuation, then prosigns and controls.
+
+  The RGB LED stays steady blue while waiting for and decoding the selector, even offline. An accepted command
+  sounds Morse `R` (`.-.`) at 1.5 times the current keying speed. An unknown selector shows `<?>` locally,
+  sounds `?` (`..--..`) and sends no USB key. Starting to key again interrupts either confirmation.
+
+  The selector must start within five estimated dits of `<CMD>`'s final key release. A timeout is silent
+  and sends no word space or USB key; the next character is decoded normally. Switching offline/online
+  also clears command mode.
 - **Special Morse entries:** `-...-` (BT) = newline, eight dits = backspace (removes a character on the
   current display row only). Online, newline and backspace also send Enter and Backspace to the host;
   prosigns `<AR> <KN> <AS>` are shown and typed as literal text. `<SK>` is the offline control, not literal USB text.
@@ -97,7 +108,7 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
 ### The display (128×64 OLED, SH1106)
 
 At boot and when `<SK>` takes the keyboard offline, the OLED shows DitBoard, the firmware version,
-attribution, and the `VVV`/`<SK>` controls. Entering idle clears the displayed text and trace history;
+attribution, the `VVV`/`<SK>` controls, and the practice command. Entering idle clears the displayed text and trace history;
 the next decoded output switches to the normal layout below with fresh text and keying history.
 
 The status row begins with `OFF` while offline and `CW` while online. WPM and Q remain local feedback in both modes.
@@ -123,6 +134,35 @@ should go up, with vertical edges joining the levels. A correctly aligned dit sp
 low-high-low. This display polarity does not change the active-high GP11 reference output.
 Early, late, short or long key bars stand out against those reference edges. The reference
 wave is blank before its first recorded edge and after a pause.
+
+---
+
+### Callsign practice
+
+With the keyboard **offline**, send `<CMD>` (`-.-.-`), then `P` (`.--.`) within the usual command
+window. The OLED shows a generated callsign-like target. Send it as one word and pause for more
+than five estimated dits to finish the attempt. The display shows the decoded attempt and:
+
+- `CHECK COPY` if the decoded text does not match;
+- `AVG DAHS SHORT` or `AVG DAHS LONG` for a correct straight-key attempt whose average dah-to-dit
+  ratio is below 2.65 or above 3.5, respectively; or
+- `COPY OK` for a correct attempt without that timing indication. This does not guarantee perfect timing.
+
+Timing feedback requires at least four dits and two dahs and compares the attempt's measured mean
+mark lengths; it is not the phase-based Q score. It is an indication, not a diagnosis of individual
+marks. Paddle-generated marks are not judged. The decoder still uses the current speed estimate, so
+an unfamiliar initial speed can result in incorrect decoding.
+
+Send the same target again to retry, or use `<CMD> P` to discard the attempt and generate the next
+target. `<SK>` exits to the offline idle screen. USB typing stays disabled throughout practice and
+`VVV` is treated as an attempt, not an activation sequence. Other commands are unavailable during
+practice; set paddle speed before entering. A gap over five dits ends an attempt, including a partial
+one, and backspace is not an edit operation in this mode.
+
+Targets combine a small selection of prefixes, a digit, and three random letters. They are practice
+examples, not validated or guaranteed unassigned callsigns. No callsign list, progress, or settings
+are saved. Practice snapshots use the existing bounded output queue; if it overflows, the normal
+`<OVF>`/Serial warning applies and a display update can be lost.
 
 ---
 
@@ -188,8 +228,7 @@ wave is blank before its first recorded edge and after a pause.
   If the dah paddle is held at power-up, release it before sending the startup sequence.
 - The first ring closure selects paddles; otherwise the first successful `VVV` locks in straight-key
   mode. The selection persists through `<SK>` and subsequent activations. Power off before changing
-  key type. The paddle speed is fixed when detected; change the initial `ditUs` value in the sketch
-  to use another paddle speed.
+  key type. Paddle speed starts at the detected dit length and can be adjusted with `<CMD> F` / `<CMD> S`.
 
 ---
 
@@ -355,9 +394,11 @@ use WS2812 decoding or an optical sensor to measure actual LED behaviour.
 - Dots and dashes accumulate in `morseSymbol[]` (max 15 elements; extras are dropped silently). The truncated
   15-element pattern has no entry in the current Morse table, so an overlong character decodes as `?`.
 - **Character end:** gap longer than 2.5 dits → look up the pattern in the Morse table (unknown → `?`).
-- **Word end:** gap longer than 5 dits → emit a space (midpoint of 3 and 7).
+- **Word end:** gap longer than 5 dits → emit a space (midpoint of 3 and 7), except in gaming mode.
+  Practice still uses the gap to finish an attempt.
 - **Speed:** starts at 80 ms (15 WPM), with a trusted dit length clamped to 25-400 ms (48-3 WPM).
-  **Only straight-key marks** feed the estimate; see the confidence rules below. Paddle speed remains fixed.
+  **Only straight-key marks** feed the estimate; see the confidence rules below. Paddle speed does not
+  adapt automatically; adjust it with `<CMD> F` / `<CMD> S`.
 - After `<CMD>` the next decoded non-`<CMD>` item normally selects a command; only its first character is used,
   so other prosigns map to `<?>`. `<SK>` always takes the keyboard offline instead. Another `<CMD>` rearms
   command mode. A gap longer than five estimated dits after `<CMD>`'s final release cancels it if no
@@ -502,8 +543,8 @@ live-reference speed update between edges.
 
 ## 11. Known limitations and things to know
 
-- **Paddle speed:** fixed at detection; there is no runtime speed control. Initial startup dits are
-  read as straight-key marks until the first ring closure.
+- **Paddle speed:** starts at the detected dit length and changes only by command. Initial startup dits
+  are read as straight-key marks until the first ring closure.
 - **Timing jitter:** USB and I2C run on the other core and do not directly stall key polling. Core 1 still
   has local processing costs (speed fitting, feedback and short queue copies), and both cores share memory/flash
   resources. Interrupt capture could further reduce timestamp jitter; actual timing needs hardware measurement.
@@ -520,7 +561,7 @@ live-reference speed update between edges.
 - **Unusual spacing** (e.g. Farnsworth) can show up as phase error within a word; gaps over five dits
   re-lock the phase instead.
 - **USB keyboard:** Swedish layout by default; a mismatched host layout can change punctuation. Input is sent to
-  whichever application has focus while online. USB enumeration and physical host key delivery still need hardware testing.
+  whichever application has focus while online. Host behavior may vary across systems and applications.
 - **Safety gate, not authentication:** `VVV` is a public activation sequence, not a password. Input that decodes
   as three Vs can activate it. Check Serial/OLED decoding if activation fails at an unfamiliar speed.
 - **Overflow:** elements beyond the first 15 are dropped silently; the resulting pattern decodes as `?`.
@@ -566,6 +607,7 @@ text/command routing, paddle startup detection, held and squeezed contacts, elem
 spacing scores, word-gap phase re-locking, command expiry at word gaps, in-progress selectors, rearming and timer wrap,
 boot-offline behavior, VVV reset rules, SK precedence, exact blue blink intervals,
 pending-key release and session invalidation during queue overflow or rapid reactivation.
+Callsign-practice tests cover offline entry, retries, timing feedback, `VVV` isolation and exit.
 Reference tests reproduce the scope's short-pulse sequence, check steady half-periods across timer wrap,
 and verify that GP11, the online RGB LED and OLED reference snapshots agree.
 Mocks do not validate physical timing, SDK queue contention or host USB enumeration.
