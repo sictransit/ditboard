@@ -2062,10 +2062,40 @@ void testCallsignPractice() {
   drainOutput();
   assert(practiceFinished && std::string(practiceAttempt) == "?");
 
+  strcpy(practiceTarget, "S1A");
+  serialText.clear();
+  decode("-...-");
+  drainOutput();
+  assert((practiceSession & 1) && practiceLength == 0 && !practiceFinished);
+  assert(std::string(practiceTarget) != "S1A" && serialText.find("SEND CALL") != std::string::npos);
+  assert(!pendingWordSpace && reports.empty());
+  assert(std::find(displayText.begin(), displayText.end(),
+                   std::make_pair(40, std::string("RETRY / <BT> NEXT"))) != displayText.end());
+
+  strcpy(practiceTarget, "S1A");
+  decode("...");
+  assert(std::string(practiceAttempt) == "S" && pendingWordSpace);
+  decode("-...-");
+  drainOutput();
+  assert(std::string(practiceTarget) != "S1A" && practiceLength == 0 && !practiceFinished);
+  assert(practiceDitCount == 0 && practiceDahCount == 0 && !pendingWordSpace && reports.empty());
+  testTime += (unsigned long)(6 * ditUs);
+  processKeyUpTimeouts(testTime, (unsigned long)(6 * ditUs));
+  assert(!practiceFinished);
+
+  strcpy(practiceTarget, "S1A");
   decode("-.-.-");
   decode(".--.");
   drainOutput();
-  assert((practiceSession & 1) && practiceLength == 0 && !practiceFinished);
+  assert(std::string(practiceTarget) == "S1A");
+  assert(serialText.find("USE BT OR SK") != std::string::npos);
+
+  decode("-.-.-");
+  assert(awaitingCommandSelector);
+  decode("-...-");
+  drainOutput();
+  assert(std::string(practiceTarget) != "S1A" && !awaitingCommandSelector && reports.empty());
+
   strcpy(practiceTarget, "S1A");
   strcpy(practiceAttempt, "S1A");
   practiceDitCount = 4;

@@ -674,7 +674,7 @@ void drawPractice(const char* target, const char* attempt, const char* feedback)
   snprintf(row, sizeof row, "GOT:  %s", attempt);
   u8g2.drawStr(0, 20, row);
   u8g2.drawStr(0, 30, feedback);
-  u8g2.drawStr(0, 40, "RETRY / <CMD> P NEXT");
+  u8g2.drawStr(0, 40, "RETRY / <BT> NEXT");
   u8g2.drawStr(0, 50, "<SK>: exit");
   u8g2.setFont(DISPLAY_FONT);
   markPages(0, 63);
@@ -1139,6 +1139,10 @@ void publishDecodedSymbol(const char* text, bool printable) {
   } else if (!(practiceSession & 1) && handleOfflineActivation(text)) {
     special = true;
     postOutput(text, false, true, false);
+  } else if ((practiceSession & 1) && !strcmp(text, "\n")) {
+    awaitingCommandSelector = false;
+    startPractice();
+    special = true;
   } else {
     if (!strcmp(text, "<CMD>")) {
       awaitingCommandSelector = true;
@@ -1149,7 +1153,10 @@ void publishDecodedSymbol(const char* text, bool printable) {
     } else if (awaitingCommandSelector) {
       awaitingCommandSelector = false;
       special = true;
-      if (!strcmp(text, "P")) {
+      if (practiceSession & 1) {
+        postPractice("USE BT OR SK");
+        startCommandAck(false);
+      } else if (!strcmp(text, "P")) {
         if (keyboardEpoch & 1) {
           postOutput("<OFF>", false, true, false);
           startCommandAck(false);
@@ -1157,9 +1164,6 @@ void publishDecodedSymbol(const char* text, bool printable) {
           startPractice();
           startCommandAck(true);
         }
-      } else if (practiceSession & 1) {
-        postPractice("USE P OR SK");
-        startCommandAck(false);
       } else if (postOutput(text, true, true, true)) {
         startCommandAck(commandIndex(text[0]) >= 0);
       }
