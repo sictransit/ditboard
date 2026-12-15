@@ -40,7 +40,7 @@ If you are asked to modify this project, these are the facts that matter:
 | Order matters | `scoreEdge()` must run **before** `dit` is adapted; the sidetone is switched **before** any slow work |
 | Key input | tip = straight key or dit; ring = dah; paddle mode is detected during startup and fixed until power-off |
 | USB HID | Pico SDK USB stack; Swedish keyboard layout by default; queued press/release reports, serviced without `Keyboard.write()` delays |
-| Alternate input | `<CMD>` then `C` toggles between normal text output and held Ctrl output: left Ctrl for straight key/dits, right Ctrl for dahs |
+| Alternate input | `<CMD>` then `C` toggles between normal text output and held Ctrl output: straight key holds left Ctrl; paddle contacts directly hold their matching Ctrl keys |
 | Keyboard safety gate | boot offline; `VVV` in one word enables HID, `<SK>` disables it; offline LED is blue, 1 second on / 1 second off |
 | Not implemented | Wi-Fi/Bluetooth |
 
@@ -84,7 +84,7 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
   | `H` / `E` | `....` / `.` | Home / end |
   | `X` | `-..-` | Delete |
   | `T` / `N` | `-` / `-.` | Tab / enter |
-  | `C` | `-.-.` | Toggle Ctrl mode: straight-key marks and paddle dits hold left Ctrl; paddle dahs hold right Ctrl. Decoding continues locally without typing. Repeat to return to text mode. |
+  | `C` | `-.-.` | Toggle Ctrl mode: straight-key down/up holds/releases left Ctrl; paddle contacts directly hold/release left/right Ctrl, including both when squeezed. Paddle decoding continues locally. Repeat to return to text mode. |
   | `F` / `S` | `..-.` / `...` | Raise / lower paddle speed by 5 WPM (3-48 WPM; paddle mode only). |
   | `G` | `--.` | Toggle gaming mode, omitting automatic word spaces from USB, Serial and OLED. Starts off; persists across online/offline transitions until toggled again or restarted. Other keys and commands are unchanged. |
   | `P` | `.--.` | Start callsign practice offline; online, show `<OFF>` and sound `?`. |

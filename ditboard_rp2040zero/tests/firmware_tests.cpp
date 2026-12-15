@@ -1341,7 +1341,7 @@ void testCtrlMode() {
   testCore = 0;
   hidReady = true;
   loop();
-  assert((reports == std::vector<int>{KEY_LEFT_CTRL, 0}));
+  assert((reports == std::vector<int>{KEY_LEFT_CTRL, -KEY_LEFT_CTRL}));
 
   resetOnlineFixture();
   ctrlMode.store(true);
@@ -1372,7 +1372,7 @@ void testCtrlMode() {
   testCore = 0;
   hidReady = true;
   loop();
-  assert((reports == std::vector<int>{KEY_LEFT_CTRL, 0}));
+  assert((reports == std::vector<int>{KEY_LEFT_CTRL, -KEY_LEFT_CTRL}));
 
   resetOnlineFixture();
   ctrlMode.store(true);
@@ -1396,48 +1396,91 @@ void testCtrlMode() {
   resetOnlineFixture();
   ctrlMode.store(true);
   paddleMode = true;
-  paddleDah = false;
-  handleKeyPress(testTime, 80000);
+  inputModeLocked = true;
+  testKey = HIGH;
+  testRing = HIGH;
+  loop1();
+
+  testKey = LOW;
+  loop1();
+  testTime += DEBOUNCE_US;
+  loop1();
   assert(ctrlModifiers.load() == 1);
   testCore = 0;
   loop();
   assert((reports == std::vector<int>{KEY_LEFT_CTRL}));
+
   testCore = 1;
-  handleKeyRelease(testTime + 80000, 80000);
+  testTime += 4 * (unsigned long)ditUs;
+  loop1();
+  assert(ctrlModifiers.load() == 1);
+  testTime += (unsigned long)ditUs;
+  loop1();
+  assert(ctrlModifiers.load() == 1);
   testCore = 0;
   hidReady = true;
   loop();
-  assert((reports == std::vector<int>{KEY_LEFT_CTRL, 0}));
+  assert((reports == std::vector<int>{KEY_LEFT_CTRL}));
 
   testCore = 1;
-  paddleDah = true;
-  handleKeyPress(testTime + 160000, 80000);
+  testRing = LOW;
+  loop1();
+  testTime += DEBOUNCE_US;
+  loop1();
+  assert(ctrlModifiers.load() == 3);
+  testCore = 0;
+  hidReady = true;
+  loop();
+  assert((reports == std::vector<int>{KEY_LEFT_CTRL, KEY_RIGHT_CTRL}));
+  assert((heldKeys == std::vector<int>{KEY_LEFT_CTRL, KEY_RIGHT_CTRL}));
+
+  testCore = 1;
+  testKey = HIGH;
+  loop1();
+  testTime += DEBOUNCE_US;
+  loop1();
   assert(ctrlModifiers.load() == 2);
   testCore = 0;
   hidReady = true;
   loop();
-  assert((reports == std::vector<int>{KEY_LEFT_CTRL, 0, KEY_RIGHT_CTRL}));
-  testCore = 1;
-  handleKeyRelease(testTime + 240000, 240000);
-  testCore = 0;
-  hidReady = true;
-  loop();
-  assert((reports == std::vector<int>{KEY_LEFT_CTRL, 0, KEY_RIGHT_CTRL, 0}));
+  assert((reports == std::vector<int>{KEY_LEFT_CTRL, KEY_RIGHT_CTRL, -KEY_LEFT_CTRL}));
+  assert((heldKeys == std::vector<int>{KEY_RIGHT_CTRL}));
 
   testCore = 1;
-  handleKeyPress(testTime + 320000, 80000);
-  assert(ctrlModifiers.load() == 2);
+  testRing = HIGH;
+  loop1();
+  testTime += DEBOUNCE_US;
+  loop1();
+  assert(ctrlModifiers.load() == 0);
   testCore = 0;
   hidReady = true;
   loop();
-  assert((reports == std::vector<int>{KEY_LEFT_CTRL, 0, KEY_RIGHT_CTRL, 0, KEY_RIGHT_CTRL}));
+  assert((reports == std::vector<int>{KEY_LEFT_CTRL, KEY_RIGHT_CTRL, -KEY_LEFT_CTRL,
+                                      -KEY_RIGHT_CTRL}));
+  assert(heldKeys.empty());
+
+  resetOnlineFixture();
+  ctrlMode.store(true);
+  paddleMode = true;
+  inputModeLocked = true;
+  testKey = HIGH;
+  testRing = HIGH;
+  loop1();
+  testRing = LOW;
+  loop1();
+  testTime += DEBOUNCE_US;
+  loop1();
+  assert(ctrlModifiers.load() == 2);
+  testCore = 0;
+  loop();
+  assert((reports == std::vector<int>{KEY_RIGHT_CTRL}));
   testCore = 1;
   setKeyboardOnline(false);
   assert(ctrlModifiers.load() == 0);
   testCore = 0;
   hidReady = true;
   loop();
-  assert((reports == std::vector<int>{KEY_LEFT_CTRL, 0, KEY_RIGHT_CTRL, 0, KEY_RIGHT_CTRL, 0}));
+  assert((reports == std::vector<int>{KEY_RIGHT_CTRL, -KEY_RIGHT_CTRL}));
 }
 
 void paddleInputs(bool tip, bool ring) {
