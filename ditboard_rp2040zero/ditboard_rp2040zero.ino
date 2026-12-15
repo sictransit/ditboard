@@ -57,7 +57,7 @@ const int DIT_TRAIN_PIN = 11; // GP11: dit-train reference (HIGH = key should be
 const uint16_t TONE_HZ = 600;                 // sidetone frequency
 const unsigned long DEBOUNCE_US = 3000;       // lockout after an accepted edge (see loop1())
 const uint8_t* const KEYBOARD_LAYOUT = KeyboardLayout_sv_SE; // match the host; use KeyboardLayout_en_US for US
-const char* const FIRMWARE_VERSION = "1.0.0";
+const char* const FIRMWARE_VERSION = "1.0.1";
 
 Adafruit_NeoPixel pixel(1, PIXEL_PIN, NEO_RGB + NEO_KHZ800);
 
@@ -897,24 +897,29 @@ void serviceKeyboard() {
       usbKeyPressed = 0;
       return;
     }
-    if (usbModifierState && usbModifierState != desired) {
-      Keyboard.releaseAll();
-      usbModifierState = 0;
+    if ((usbModifierState & 1) && !(desired & 1)) {
+      Keyboard.release(KEY_LEFT_CTRL);
+      usbModifierState &= static_cast<uint8_t>(~1u);
       return;
     }
-    if (usbModifierState != desired) {
-      if (desired & 1) {
-        if (Keyboard.press(KEY_LEFT_CTRL)) {
-          usbModifierState = 1;
-        } else {
-          Serial.println("\nUSB keyboard: left Ctrl press failed");
-        }
-      } else if (desired & 2) {
-        if (Keyboard.press(KEY_RIGHT_CTRL)) {
-          usbModifierState = 2;
-        } else {
-          Serial.println("\nUSB keyboard: right Ctrl press failed");
-        }
+    if ((usbModifierState & 2) && !(desired & 2)) {
+      Keyboard.release(KEY_RIGHT_CTRL);
+      usbModifierState &= static_cast<uint8_t>(~2u);
+      return;
+    }
+    if ((desired & 1) && !(usbModifierState & 1)) {
+      if (Keyboard.press(KEY_LEFT_CTRL)) {
+        usbModifierState |= 1;
+      } else {
+        Serial.println("\nUSB keyboard: left Ctrl press failed");
+      }
+      return;
+    }
+    if ((desired & 2) && !(usbModifierState & 2)) {
+      if (Keyboard.press(KEY_RIGHT_CTRL)) {
+        usbModifierState |= 2;
+      } else {
+        Serial.println("\nUSB keyboard: right Ctrl press failed");
       }
       return;
     }
@@ -1354,15 +1359,16 @@ void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
   commandAckPhase = 0;
   commandAckPattern = nullptr;
   tone(BUZZER, TONE_HZ);
-  // Only the current online session can hold a modifier. Paddle dits and dahs
-  // select left and right Ctrl respectively; a straight key selects left Ctrl.
-  uint8_t modifier = 0;
-  if (ctrlMode.load(std::memory_order_acquire) &&
-      (keyboardEpoch & 1) &&
-      keyboardState.load(std::memory_order_acquire) == keyboardEpoch) {
-    modifier = paddleMode ? (paddleDah ? 2 : 1) : 1;
+  // Paddle modifiers follow the physical contacts in syncCtrlModifiers().
+  if (!paddleMode) {
+    uint8_t modifier = 0;
+    if (ctrlMode.load(std::memory_order_acquire) &&
+        (keyboardEpoch & 1) &&
+        keyboardState.load(std::memory_order_acquire) == keyboardEpoch) {
+      modifier = 1;
+    }
+    ctrlModifiers.store(modifier, std::memory_order_release);
   }
-  ctrlModifiers.store(modifier, std::memory_order_release);
   anchorDown = true;
 
   bool wordGap = gapUs > 5 * ditUs;
@@ -1399,7 +1405,9 @@ void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
 void handleKeyRelease(unsigned long nowUs, unsigned long markUs) {
   setKeyDownOutput(false);
   noTone(BUZZER);
-  ctrlModifiers.store(0, std::memory_order_release);
+  if (!paddleMode) {
+    ctrlModifiers.store(0, std::memory_order_release);
+  }
   anchorDown = false;
   bool dah = paddleMode ? paddleDah : markUs > 2 * ditUs;
   if ((practiceSession & 1) && !paddleMode) {
@@ -1429,9 +1437,12 @@ void syncCtrlModifiers() {
   uint8_t modifier = 0;
   if (ctrlMode.load(std::memory_order_acquire) &&
       (keyboardEpoch & 1) &&
-      keyboardState.load(std::memory_order_acquire) == keyboardEpoch &&
-      lastKeyLevel == LOW) {
-    modifier = paddleMode ? (paddleDah ? 2 : 1) : 1;
+      keyboardState.load(std::memory_order_acquire) == keyboardEpoch) {
+    if (paddleMode) {
+      modifier = (ditStable == LOW ? 1 : 0) | (ringStable == LOW ? 2 : 0);
+    } else if (lastKeyLevel == LOW) {
+      modifier = 1;
+    }
   }
   if (modifier != ctrlModifiers.load(std::memory_order_relaxed)) {
     ctrlModifiers.store(modifier, std::memory_order_release);
@@ -1538,7 +1549,6 @@ void applySpeedRequest() {
 }
 
 void loop1() {
-  syncCtrlModifiers();
   applySpeedRequest();
   bool keyLevel = digitalRead(KEY);
   bool ringLevel = digitalRead(KEY_RING);
@@ -1554,6 +1564,7 @@ void loop1() {
       resetSpeedEvidence();
     }
   }
+  syncCtrlModifiers();
   if (paddleMode) {
     servicePaddles(nowUs);
     return;
