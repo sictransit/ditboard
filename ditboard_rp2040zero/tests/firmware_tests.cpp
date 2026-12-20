@@ -286,6 +286,8 @@ void resetFixture() {
   commandAckPhase = 0;
   commandAckPattern = nullptr;
   commandAckElement = 0;
+  practicePlaybackPhase = 0;
+  practicePlaybackPattern = nullptr;
   sounding = false;
   keyOutput = false;
   referenceOutput = false;
@@ -765,7 +767,8 @@ void testHelpCommand() {
   decode("..--..");
   drainOutput();
   assert(serialText == "<HELP>" + helpText);
-  assert(helpText.find("DitBoard 1.0.0\nAuthor: Mike / SM5SYO\n") != std::string::npos);
+  assert(helpText.find(std::string("DitBoard ") + FIRMWARE_VERSION +
+                       "\nAuthor: Mike / SM5SYO\n") != std::string::npos);
   assert(helpText.find("Waveshare RP2040-Zero (RP2040)") != std::string::npos);
   size_t legendPosition = helpText.find("Morse (character: code):\n");
   for (const auto& entry : MORSE) {
@@ -2048,6 +2051,118 @@ void practiceCharacter(const char* pattern, unsigned long dahUs) {
   drainOutput();
 }
 
+void testPracticePlayback() {
+  resetFixture();
+  decode("-.-.-");
+  decode(".--.");
+  strcpy(practiceTarget, "S1A");
+  decode("...");
+  practiceDitCount = 3;
+  practiceDitSum = 240000;
+
+  keyCharacter("..--..", 80000);
+  assert(practicePlaybackPhase == 1 && sounding);
+  assert(std::string(practiceTarget) == "S1A" && practiceLength == 0);
+  assert(!pendingWordSpace && !practiceFinished && practiceAttempt[0] == '\0');
+  assert(practiceDitCount == 0 && practiceDitSum == 0);
+  assert(!keyOutput);
+  drainOutput();
+  assert(serialText.find("S1A /  / LISTENING") != std::string::npos && reports.empty());
+  testCore = 1;
+
+  // S1A: marks and intervening gaps in dits, beginning with a sounding mark.
+  const int durations[] = {1, 1, 1, 1, 1, 3, 1, 1, 3, 1, 3, 1, 3, 1, 3, 3, 1, 1, 3};
+  for (size_t i = 0; i < sizeof durations / sizeof durations[0]; i++) {
+    bool wasSounding = sounding;
+    unsigned long duration = durations[i] * 80000;
+    testTime += duration - 1;
+    loop1();
+    assert(sounding == wasSounding && !keyOutput);
+    testTime++;
+    loop1();
+    assert(sounding != wasSounding && !keyOutput);
+  }
+  assert(!practicePlaybackPhase && !sounding);
+  assert(practiceAttempt[0] == '\0' && !practiceFinished);
+  drainOutput();
+  assert(reports.empty());
+
+  // The target can be attempted from the beginning after playback.
+  decode("...");
+  decode(".----");
+  decode(".-");
+  testCore = 1;
+  testTime += (unsigned long)(6 * ditUs);
+  processKeyUpTimeouts(testTime, (unsigned long)(6 * ditUs));
+  assert(practiceFinished && std::string(practiceAttempt) == "S1A");
+  decode("..--..");
+  assert(!practiceFinished && practiceAttempt[0] == '\0');
+  assert(std::string(practiceTarget) == "S1A" && practicePlaybackPhase == 1);
+
+  resetFixture();
+  decode("-.-.-");
+  decode(".--.");
+  strcpy(practiceTarget, "S1A");
+  decode("......"); // An unrecognized pattern is not a request for playback.
+  assert(std::string(practiceAttempt) == "?" && !practicePlaybackPhase);
+  decode("..--..");
+  assert(practicePlaybackPhase == 1 && sounding);
+  assert(practiceLength == 0 && std::string(practiceTarget) == "S1A");
+  testTime += DEBOUNCE_US + 1;
+  testKey = LOW;
+  loop1();
+  assert(!practicePlaybackPhase && sounding && keyOutput);
+  testTime += 80000;
+  testKey = HIGH;
+  loop1();
+  assert(!sounding && !keyOutput);
+  testTime += 240000;
+  loop1();
+  assert(std::string(practiceAttempt) == "E");
+
+  decode("..--..");
+  assert(practicePlaybackPhase == 1);
+  testTime += 80000;
+  loop1();
+  assert(practicePlaybackPhase == 2 && !sounding);
+  testTime += DEBOUNCE_US + 1;
+  testKey = LOW;
+  loop1();
+  assert(!practicePlaybackPhase && sounding && keyOutput);
+  testTime += 80000;
+  testKey = HIGH;
+  loop1();
+  assert(!sounding && !keyOutput);
+
+  resetFixture();
+  decode("-.-.-");
+  decode(".--.");
+  decode("..--..");
+  assert(practicePlaybackPhase == 1);
+  decode("...-.-");
+  assert(!practicePlaybackPhase && !sounding && !practiceActive(practiceSession));
+
+  resetFixture();
+  paddleMode = inputModeLocked = true;
+  testRing = HIGH;
+  decode("-.-.-");
+  decode(".--.");
+  strcpy(practiceTarget, "S1A");
+  testTime += 80000;
+  paddleCharacter("..--..");
+  assert(practicePlaybackPhase == 1 && sounding);
+  paddleInputs(LOW, HIGH);
+  assert(!practicePlaybackPhase && sounding && keyOutput);
+  unsigned long markStart = lastEdgeUs;
+  paddleInputs(HIGH, HIGH);
+  testTime = markStart + 80000;
+  loop1();
+  assert(!sounding && !keyOutput);
+  testTime += 240000;
+  loop1();
+  assert(std::string(practiceAttempt) == "E");
+}
+
 void testCallsignPractice() {
   resetFixture();
   decode("-.-.-");
@@ -2113,7 +2228,7 @@ void testCallsignPractice() {
   assert(std::string(practiceTarget) != "S1A" && serialText.find("SEND CALL") != std::string::npos);
   assert(!pendingWordSpace && reports.empty());
   assert(std::find(displayText.begin(), displayText.end(),
-                   std::make_pair(40, std::string("RETRY / <BT> NEXT"))) != displayText.end());
+                   std::make_pair(40, std::string("? LISTEN <BT> NEXT"))) != displayText.end());
 
   strcpy(practiceTarget, "S1A");
   decode("...");
@@ -2221,6 +2336,7 @@ int main() {
   testWordGapRelock();
   testReferenceQuality();
   testRepeatedVAcquisition();
+  testPracticePlayback();
   testCallsignPractice();
   testMetronomeDisplay();
   testSpeed();

@@ -153,9 +153,11 @@ mark lengths; it is not the phase-based Q score. It is an indication, not a diag
 marks. Paddle-generated marks are not judged. The decoder still uses the current speed estimate, so
 an unfamiliar initial speed can result in incorrect decoding.
 
-Send the same target again to retry, or use `<BT>` (`-...-`) to discard the attempt and generate the
-next target. Outside practice, `<BT>` retains its normal newline behavior. `<SK>` exits to the offline
-idle screen. USB typing stays disabled throughout practice and
+Send `?` (`..--..`) to hear the current target through the buzzer at the current keying speed.
+This clears the attempt and its timing measurements, but keeps the target. Keying again interrupts
+playback and starts a fresh attempt. Send the same target again to retry, or use `<BT>` (`-...-`) to
+discard the attempt and generate the next target. Outside practice, `<BT>` retains its normal newline
+behavior. `<SK>` exits to the offline idle screen. USB typing stays disabled throughout practice and
 `VVV` is treated as an attempt, not an activation sequence. Other commands are unavailable during
 practice; set paddle speed before entering. A gap over five dits ends an attempt, including a partial
 one, and backspace is not an edit operation in this mode.
@@ -638,6 +640,9 @@ when not keying. Rebuild without the define for normal use.
 | File | Contents |
 |---|---|
 | `ditboard_rp2040zero.ino` | firmware: decoder/speed/feedback on core 1; queued USB/Serial/display output on core 0 |
+| `command_table.h` | command selectors, key mappings and help metadata |
+| `morse_table.h` | Morse patterns and their decoded text |
+| `output_types.h` | edge history and output event types shared between cores |
 | `tests\firmware_tests.cpp` / `tests\run-tests.ps1` | host regressions and Windows C++ test runner |
 | `ditboard_rp2040zero_schematic.png` | as-built circuit diagram and parts list |
 | `README.md` | this document |

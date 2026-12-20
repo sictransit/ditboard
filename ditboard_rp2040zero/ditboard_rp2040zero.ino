@@ -26,6 +26,7 @@
 #include <string>
 #include <atomic>
 #include <pico/util/queue.h>
+#include "command_table.h"
 #include "morse_table.h"
 #include "output_types.h"
 
@@ -57,7 +58,7 @@ const int DIT_TRAIN_PIN = 11; // GP11: dit-train reference (HIGH = key should be
 const uint16_t TONE_HZ = 600;                 // sidetone frequency
 const unsigned long DEBOUNCE_US = 3000;       // lockout after an accepted edge (see loop1())
 const uint8_t* const KEYBOARD_LAYOUT = KeyboardLayout_sv_SE; // match the host; use KeyboardLayout_en_US for US
-const char* const FIRMWARE_VERSION = "1.0.1";
+const char* const FIRMWARE_VERSION = "1.0.2";
 
 Adafruit_NeoPixel pixel(1, PIXEL_PIN, NEO_RGB + NEO_KHZ800);
 
@@ -109,6 +110,10 @@ float practiceDitSum = 0, practiceDahSum = 0;
 int practiceDitCount = 0, practiceDahCount = 0;
 float symbolDitSum = 0, symbolDahSum = 0;
 int symbolDitCount = 0, symbolDahCount = 0;
+int practicePlaybackPhase = 0; // 0 = idle, 1 = tone, 2 = gap
+unsigned long practicePlaybackStartUs = 0, practicePlaybackDitUs = 0;
+int practicePlaybackChar = 0, practicePlaybackElement = 0;
+const char* practicePlaybackPattern = nullptr;
 
 // ---- confidence-based speed tracking (core 1 only) ----
 const int SPEED_WINDOW = 8, SPEED_INLIERS = 7, SPEED_CONFIRM = 3;
@@ -323,6 +328,14 @@ bool referenceOutputHigh = false;
 unsigned long referenceNextUs = 0;
 unsigned long referencePeriodUs = 80000;
 
+bool keyboardOnline(unsigned int epoch) {
+  return (epoch & 1u) != 0;
+}
+
+bool practiceActive(unsigned int session) {
+  return (session & 1u) != 0;
+}
+
 // Preserve the scheduled edge, even when speed changes. Skip missed transitions
 // arithmetically rather than delaying key polling to replay them.
 void advanceReference(unsigned long now, unsigned long& next, bool& high,
@@ -360,9 +373,9 @@ void updateReferenceOutput(unsigned long now) {
 // masks core 1 interrupts while feeding PIO. Actual timing depends on the library.
 void updatePixel(unsigned long now, bool force) {
   updateReferenceOutput(now);
-  bool blue = awaitingCommandSelector || !(keyboardEpoch & 1);
+  bool blue = awaitingCommandSelector || !keyboardOnline(keyboardEpoch);
   bool on;
-  if (keyboardEpoch & 1) {
+  if (keyboardOnline(keyboardEpoch)) {
     on = referenceWaveHigh;
   } else {
     unsigned long elapsed = now - offlineBlinkT;
@@ -391,7 +404,7 @@ void setKeyboardOnline(bool online) {
   if (online) {
     inputModeLocked = true;
   }
-  if (online == ((keyboardEpoch & 1) != 0)) {
+  if (online == keyboardOnline(keyboardEpoch)) {
     return;
   }
   // Publish mode changes independently of the bounded output queue. An epoch also
@@ -437,12 +450,22 @@ float displayDitUs = 80000.0f, displayPhaseErrorDits = Q_GOOD;
 Edge displayEdges[EDGE_N];
 int displayEdgeCount = 0;
 
+bool postEvent(OutputEvent& event) {
+  if (queue_try_add(&outputQueue, &event)) {
+    return true;
+  }
+  // Single writer: load/store avoids a read-modify-write on Cortex-M0+.
+  outputDropped.store(outputDropped.load(std::memory_order_relaxed) + 1,
+                      std::memory_order_release);
+  return false;
+}
+
 bool postOutput(const char* text, bool command, bool trace, bool usb) {
   OutputEvent event{};
   snprintf(event.text, sizeof event.text, "%s", text);
   event.command = command;
   event.trace = trace;
-  event.usb = usb && (keyboardEpoch & 1);
+  event.usb = usb && keyboardOnline(keyboardEpoch);
   event.keyboardEpoch = keyboardEpoch;
   event.ditUs = ditUs;
   event.phaseErrorDits = phaseError;
@@ -453,13 +476,7 @@ bool postOutput(const char* text, bool command, bool trace, bool usb) {
       event.edges[i] = edges[edgeIdx(i)];
     }
   }
-  if (!queue_try_add(&outputQueue, &event)) {
-    // Single writer: load/store avoids a read-modify-write on Cortex-M0+.
-    outputDropped.store(outputDropped.load(std::memory_order_relaxed) + 1,
-                        std::memory_order_release);
-    return false;
-  }
-  return true;
+  return postEvent(event);
 }
 
 void resetPracticeAttempt() {
@@ -485,16 +502,87 @@ bool postPractice(const char* feedback) {
   snprintf(event.practiceTarget, sizeof event.practiceTarget, "%s", practiceTarget);
   snprintf(event.practiceAttempt, sizeof event.practiceAttempt, "%s", practiceAttempt);
   snprintf(event.practiceFeedback, sizeof event.practiceFeedback, "%s", feedback);
-  if (!queue_try_add(&outputQueue, &event)) {
-    outputDropped.store(outputDropped.load(std::memory_order_relaxed) + 1,
-                        std::memory_order_release);
-    return false;
+  return postEvent(event);
+}
+
+const char* practicePatternFor(char c) {
+  for (const auto& entry : MORSE) {
+    if (entry.text[0] == c && entry.text[1] == '\0') {
+      return entry.pattern;
+    }
   }
-  return true;
+  return nullptr;
+}
+
+void stopPracticePlayback() {
+  if (practicePlaybackPhase == 1) {
+    noTone(BUZZER);
+  }
+  practicePlaybackPhase = 0;
+  practicePlaybackPattern = nullptr;
+}
+
+void startPracticePlayback() {
+  stopPracticePlayback();
+  resetPracticeAttempt();
+  postPractice("LISTENING");
+  practicePlaybackChar = practicePlaybackElement = 0;
+  practicePlaybackPattern = practicePatternFor(practiceTarget[0]);
+  if (!practicePlaybackPattern) {
+    postPractice("PLAYBACK ERROR");
+    return;
+  }
+  commandAckPhase = 0;
+  commandAckPattern = nullptr;
+  practicePlaybackDitUs = (unsigned long)ditUs;
+  practicePlaybackStartUs = micros();
+  practicePlaybackPhase = 1;
+  tone(BUZZER, TONE_HZ);
+}
+
+void servicePracticePlayback(unsigned long nowUs) {
+  if (!practicePlaybackPhase) {
+    return;
+  }
+  unsigned long duration = practicePlaybackDitUs;
+  if (practicePlaybackPhase == 1 && practicePlaybackPattern[practicePlaybackElement] == '-') {
+    duration *= 3;
+  } else if (practicePlaybackPhase == 2 && practicePlaybackElement == 0) {
+    duration *= 3;
+  }
+  if (nowUs - practicePlaybackStartUs < duration) {
+    return;
+  }
+  practicePlaybackStartUs = nowUs;
+  if (practicePlaybackPhase == 2) {
+    practicePlaybackPhase = 1;
+    tone(BUZZER, TONE_HZ);
+    return;
+  }
+  noTone(BUZZER);
+  practicePlaybackElement++;
+  if (!practicePlaybackPattern[practicePlaybackElement]) {
+    practicePlaybackChar++;
+    if (!practiceTarget[practicePlaybackChar]) {
+      practicePlaybackPhase = 0;
+      practicePlaybackPattern = nullptr;
+      postPractice("SEND CALL");
+      return;
+    }
+    practicePlaybackPattern = practicePatternFor(practiceTarget[practicePlaybackChar]);
+    if (!practicePlaybackPattern) {
+      practicePlaybackPhase = 0;
+      postPractice("PLAYBACK ERROR");
+      return;
+    }
+    practicePlaybackElement = 0;
+  }
+  practicePlaybackPhase = 2;
 }
 
 void startPractice() {
-  if (!(practiceSession & 1)) {
+  stopPracticePlayback();
+  if (!practiceActive(practiceSession)) {
     practiceSession++;
     practiceState.store(practiceSession, std::memory_order_release);
     consecutiveOfflineVs = 0;
@@ -562,7 +650,7 @@ void scoreEdge(unsigned long t) {
   e = constrain(e, -1.0f, 1.0f);
   phaseError = 0.8f * phaseError + 0.2f * fabsf(e);
   pushEdge(t);
-  updatePixel(t, (keyboardEpoch & 1) != 0);
+  updatePixel(t, keyboardOnline(keyboardEpoch));
 }
 
 // ---- display ----
@@ -615,7 +703,7 @@ void serviceDisplay() {            // send one dirty page
 void drawStatus() {
   char buf[26];
   int q = (int)(100 * (1.0f - qualityT(displayPhaseErrorDits)) + 0.5f);
-  snprintf(buf, sizeof buf, "%s %2dWPM Q %3d%%", (usbEpoch & 1) ? "CW" : "OFF",
+  snprintf(buf, sizeof buf, "%s %2dWPM Q %3d%%", keyboardOnline(usbEpoch) ? "CW" : "OFF",
            (int)(1200000.0 / displayDitUs + 0.5), q);
   u8g2.setDrawColor(0); u8g2.drawBox(0, 0, 128, STATUS_H); u8g2.setDrawColor(1);
   u8g2.drawStr(0, 0, buf);
@@ -645,39 +733,36 @@ void newLine(bool &scrolled) {
 bool idleScreen = false;
 void renderTrace(unsigned long tEnd);
 
+void drawScreenRows(const char* const rows[], int count) {
+  u8g2.clearBuffer();
+  u8g2.setFont(u8g2_font_6x10_tf);
+  for (int i = 0; i < count; i++) {
+    u8g2.drawStr(0, i * 10, rows[i]);
+  }
+  u8g2.setFont(DISPLAY_FONT);
+  markPages(0, 63);
+}
+
 void drawIdle() {
   memset(lines, 0, sizeof lines);
   curLine = col = 0;
   displayEdgeCount = 0;
   char ver[COLS + 1];
   snprintf(ver, sizeof ver, "v%s", FIRMWARE_VERSION);
-  const char* rows[6] = {"DITBOARD", ver, "(c) SM5SYO / Mike", "VVV  = keyboard ON",
-                         "<SK> = keyboard OFF", "<CMD> P = practice"};
-  u8g2.clearBuffer();
-  u8g2.setFont(u8g2_font_6x10_tf);
-  for (int i = 0; i < 6; i++) {
-    u8g2.drawStr(0, i * 10, rows[i]);
-  }
-  u8g2.setFont(DISPLAY_FONT);
-  markPages(0, 63);
+  const char* rows[] = {"DITBOARD", ver, "(c) SM5SYO / Mike", "VVV  = keyboard ON",
+                        "<SK> = keyboard OFF", "<CMD> P = practice"};
+  drawScreenRows(rows, sizeof rows / sizeof rows[0]);
   idleScreen = true;
 }
 
 void drawPractice(const char* target, const char* attempt, const char* feedback) {
-  char row[22];
+  char sendRow[22], gotRow[22];
   idleScreen = false;
-  u8g2.clearBuffer();
-  u8g2.setFont(u8g2_font_6x10_tf);
-  u8g2.drawStr(0, 0, "CALLSIGN PRACTICE");
-  snprintf(row, sizeof row, "SEND: %s", target);
-  u8g2.drawStr(0, 10, row);
-  snprintf(row, sizeof row, "GOT:  %s", attempt);
-  u8g2.drawStr(0, 20, row);
-  u8g2.drawStr(0, 30, feedback);
-  u8g2.drawStr(0, 40, "RETRY / <BT> NEXT");
-  u8g2.drawStr(0, 50, "<SK>: exit");
-  u8g2.setFont(DISPLAY_FONT);
-  markPages(0, 63);
+  snprintf(sendRow, sizeof sendRow, "SEND: %s", target);
+  snprintf(gotRow, sizeof gotRow, "GOT:  %s", attempt);
+  const char* rows[] = {"CALLSIGN PRACTICE", sendRow, gotRow, feedback,
+                        "? LISTEN <BT> NEXT", "<SK>: exit"};
+  drawScreenRows(rows, sizeof rows / sizeof rows[0]);
 }
 
 void leaveIdle() {
@@ -820,8 +905,8 @@ void syncKeyboardState() {
   helpPosition = helpText.size();
   unsigned int previousEpoch = usbEpoch;
   usbEpoch = epoch;
-  Serial.println((epoch & 1) ? "\nKeyboard ONLINE" : "\nKeyboard OFFLINE");
-  if (epoch & 1) {
+  Serial.println(keyboardOnline(epoch) ? "\nKeyboard ONLINE" : "\nKeyboard OFFLINE");
+  if (keyboardOnline(epoch)) {
     if (epoch - previousEpoch > 1) {
       displayResetEpoch = epoch - 1;
       drawIdle();
@@ -835,7 +920,7 @@ void syncKeyboardState() {
 }
 
 void queueKey(uint8_t key) {
-  if (!(usbEpoch & 1) || keyboardState.load(std::memory_order_acquire) != usbEpoch) {
+  if (!keyboardOnline(usbEpoch) || keyboardState.load(std::memory_order_acquire) != usbEpoch) {
     return;
   }
   if (!tud_mounted()) {
@@ -848,6 +933,32 @@ void queueKey(uint8_t key) {
   }
   usbKeys[(usbKeyHead + usbKeyCount) % USB_KEY_N] = key;
   usbKeyCount++;
+}
+
+bool updateUsbModifiers(uint8_t desired) {
+  const uint8_t masks[] = {1, 2};
+  const uint8_t keys[] = {KEY_LEFT_CTRL, KEY_RIGHT_CTRL};
+  const char* names[] = {"left", "right"};
+  for (int i = 0; i < 2; i++) {
+    if ((usbModifierState & masks[i]) && !(desired & masks[i])) {
+      Keyboard.release(keys[i]);
+      usbModifierState &= static_cast<uint8_t>(~masks[i]);
+      return true;
+    }
+  }
+  for (int i = 0; i < 2; i++) {
+    if ((desired & masks[i]) && !(usbModifierState & masks[i])) {
+      if (Keyboard.press(keys[i])) {
+        usbModifierState |= masks[i];
+      } else {
+        Serial.print("\nUSB keyboard: ");
+        Serial.print(names[i]);
+        Serial.println(" Ctrl press failed");
+      }
+      return true;
+    }
+  }
+  return false;
 }
 
 void typeText(const char* s, bool usb) {
@@ -886,67 +997,32 @@ void serviceKeyboard() {
   if (!tud_hid_ready()) {
     return;
   }
-  if (ctrlMode.load(std::memory_order_acquire)) {
-    uint8_t desired = (usbEpoch & 1) &&
-                      keyboardState.load(std::memory_order_acquire) == usbEpoch
-                          ? ctrlModifiers.load(std::memory_order_acquire)
-                          : 0;
-    if (usbKeyDown) {
+  bool controlMode = ctrlMode.load(std::memory_order_acquire);
+  uint8_t desired = controlMode && keyboardOnline(usbEpoch) &&
+                    keyboardState.load(std::memory_order_acquire) == usbEpoch
+                        ? ctrlModifiers.load(std::memory_order_acquire)
+                        : 0;
+  if (usbKeyDown) {
+    if (controlMode) {
       Keyboard.release(usbKeyPressed);
-      usbKeyDown = false;
-      usbKeyPressed = 0;
-      return;
+    } else {
+      Keyboard.releaseAll();
+      usbModifierState = 0;
     }
-    if ((usbModifierState & 1) && !(desired & 1)) {
-      Keyboard.release(KEY_LEFT_CTRL);
-      usbModifierState &= static_cast<uint8_t>(~1u);
-      return;
-    }
-    if ((usbModifierState & 2) && !(desired & 2)) {
-      Keyboard.release(KEY_RIGHT_CTRL);
-      usbModifierState &= static_cast<uint8_t>(~2u);
-      return;
-    }
-    if ((desired & 1) && !(usbModifierState & 1)) {
-      if (Keyboard.press(KEY_LEFT_CTRL)) {
-        usbModifierState |= 1;
-      } else {
-        Serial.println("\nUSB keyboard: left Ctrl press failed");
-      }
-      return;
-    }
-    if ((desired & 2) && !(usbModifierState & 2)) {
-      if (Keyboard.press(KEY_RIGHT_CTRL)) {
-        usbModifierState |= 2;
-      } else {
-        Serial.println("\nUSB keyboard: right Ctrl press failed");
-      }
-      return;
-    }
-    if (usbKeyCount) {
-      usbKeyPressed = usbKeys[usbKeyHead];
-      if (Keyboard.press(usbKeyPressed)) {
-        usbKeyDown = true;
-      } else {
-        usbKeyPressed = 0;
-        Serial.println("\nUSB keyboard: unsupported key dropped");
-      }
-      usbKeyHead = (usbKeyHead + 1) % USB_KEY_N;
-      usbKeyCount--;
-    }
+    usbKeyDown = false;
+    usbKeyPressed = 0;
     return;
   }
-  if (usbModifierState) {
+  if (!controlMode && usbModifierState) {
     Keyboard.releaseAll();
     usbModifierState = 0;
     return;
   }
-  if (usbKeyDown) {
-    Keyboard.releaseAll();
-    usbKeyDown = false;
-    usbKeyPressed = 0;
-  } else if ((usbEpoch & 1) && usbKeyCount &&
-             keyboardState.load(std::memory_order_acquire) == usbEpoch) {
+  if (controlMode && updateUsbModifiers(desired)) {
+    return;
+  }
+  if (keyboardOnline(usbEpoch) && usbKeyCount &&
+      keyboardState.load(std::memory_order_acquire) == usbEpoch) {
     usbKeyPressed = usbKeys[usbKeyHead];
     if (Keyboard.press(usbKeyPressed)) {
       usbKeyDown = true;
@@ -984,14 +1060,21 @@ void sendHelp(bool usb) {
       helpText += entry.pattern;
       helpText += "\n";
     }
-    helpText += "Commands: <CMD> (-.-.-) followed by:\n"
-                "U ..- Up\nD -.. Down\nL .-.. Left\nR .-. Right\n"
-                "H .... Home\nE . End\nX -..- Delete\nT - Tab\nN -. Enter\n"
-                "C -.-. Toggle CTRL mode\nF ..-. Paddle +5 WPM\nS ... Paddle -5 WPM\n"
-                "G --. Toggle gaming mode\n"
-                "P .--. Callsign practice (offline)\n"
-                "? ..--.. Help\n"
-                "VVV (...- ...- ...-) Online; <SK> (...-.-) Offline\n";
+    helpText += "Commands: <CMD> (-.-.-) followed by:\n";
+    for (size_t i = 0; i < sizeof COMMANDS / sizeof COMMANDS[0]; i++) {
+      helpText += COMMANDS[i].selector;
+      helpText += ' ';
+      for (const auto& entry : MORSE) {
+        if (entry.text[0] == COMMANDS[i].selector && entry.text[1] == '\0') {
+          helpText += entry.pattern;
+          break;
+        }
+      }
+      helpText += ' ';
+      helpText += COMMANDS[i].help;
+      helpText += '\n';
+    }
+    helpText += "VVV (...- ...- ...-) Online; <SK> (...-.-) Offline\n";
   }
   emit("<HELP>");
   Serial.print(helpText.c_str());
@@ -1005,7 +1088,7 @@ void serviceHelp() {
   if (helpPosition >= helpText.size()) {
     return;
   }
-  if (!(usbEpoch & 1) || helpEpoch != usbEpoch ||
+  if (!keyboardOnline(usbEpoch) || helpEpoch != usbEpoch ||
       keyboardState.load(std::memory_order_acquire) != usbEpoch || !tud_mounted()) {
     helpPosition = helpText.size();
     return;
@@ -1021,19 +1104,6 @@ void serviceHelp() {
 // Keyed as <CMD> (-.-.-) followed by one character. Send a USB key only when eligible,
 // and keep the readable name on Serial/OLED. Unknown commands send no USB key.
 // Note: out[0] of the decoded item is used, so prosigns such as "<AR>" map to "<?>".
-const struct {
-  char selector;
-  uint8_t key;
-  const char* label;
-} COMMANDS[] = {
-  {'U', KEY_UP_ARROW, "<UP>"}, {'D', KEY_DOWN_ARROW, "<DOWN>"},
-  {'L', KEY_LEFT_ARROW, "<LEFT>"}, {'R', KEY_RIGHT_ARROW, "<RIGHT>"},
-  {'H', KEY_HOME, "<HOME>"}, {'E', KEY_END, "<END>"},
-  {'X', KEY_DELETE, "<DEL>"}, {'T', KEY_TAB, "<TAB>"},
-  {'N', KEY_RETURN, "<ENTER>"}, {'C', 0, "<CTRL MODE>"}, {'?', 0, "<HELP>"},
-  {'F', 0, "<FASTER>"}, {'S', 0, "<SLOWER>"}, {'G', 0, "<GAME MODE>"},
-};
-
 bool gamingMode = false;  // core 0 only; applies to output events in queue order
 
 int commandIndex(char selector) {
@@ -1049,22 +1119,37 @@ void sendCommand(char c, bool usb) {
   int index = commandIndex(c);
   if (index < 0) {
     emit("<?>");
-  } else if (COMMANDS[index].selector == 'C') {
-    bool enabled = !ctrlMode.load(std::memory_order_acquire);
-    ctrlMode.store(enabled, std::memory_order_release);
-    usbKeyHead = usbKeyCount = 0;
-    helpPosition = helpText.size();
-    emit(enabled ? "<CTRL MODE>" : "<TEXT MODE>");
-  } else if (COMMANDS[index].selector == 'F' || COMMANDS[index].selector == 'S') {
-    speedDeltaWpm.fetch_add(COMMANDS[index].selector == 'F' ? 5 : -5, std::memory_order_acq_rel);
-    emit(COMMANDS[index].label);
-  } else if (COMMANDS[index].selector == 'G') {
-    gamingMode = !gamingMode;
-    emit(gamingMode ? "<GAME MODE>" : "<GAME OFF>");
-  } else if (COMMANDS[index].key) {
-    sendKey(COMMANDS[index].key, COMMANDS[index].label, usb);
-  } else {
-    sendHelp(usb && !ctrlMode.load(std::memory_order_acquire));
+    return;
+  }
+  const Command& command = COMMANDS[index];
+  switch (command.action) {
+    case COMMAND_KEY:
+      sendKey(command.key, command.label, usb);
+      break;
+    case COMMAND_CTRL_MODE: {
+      bool enabled = !ctrlMode.load(std::memory_order_acquire);
+      ctrlMode.store(enabled, std::memory_order_release);
+      usbKeyHead = usbKeyCount = 0;
+      helpPosition = helpText.size();
+      emit(enabled ? "<CTRL MODE>" : "<TEXT MODE>");
+      break;
+    }
+    case COMMAND_FASTER:
+    case COMMAND_SLOWER:
+      speedDeltaWpm.fetch_add(command.action == COMMAND_FASTER ? 5 : -5,
+                              std::memory_order_acq_rel);
+      emit(command.label);
+      break;
+    case COMMAND_GAME_MODE:
+      gamingMode = !gamingMode;
+      emit(gamingMode ? "<GAME MODE>" : "<GAME OFF>");
+      break;
+    case COMMAND_HELP:
+      sendHelp(usb && !ctrlMode.load(std::memory_order_acquire));
+      break;
+    case COMMAND_PRACTICE:
+      // Practice is started on core 1 in publishDecodedSymbol().
+      break;
   }
 }
 
@@ -1115,7 +1200,7 @@ bool isPrintableAscii(const char* text) {
 }
 
 bool handleOfflineActivation(const char* text) {
-  if (keyboardEpoch & 1) {
+  if (keyboardOnline(keyboardEpoch)) {
     return false;
   }
   if (!strcmp(text, "V")) {
@@ -1130,10 +1215,11 @@ bool handleOfflineActivation(const char* text) {
   return false;
 }
 
-void publishDecodedSymbol(const char* text, bool printable) {
+void publishDecodedSymbol(const char* text, bool printable, bool recognized) {
   bool special = false;
   if (!strcmp(text, "<SK>")) {
-    if (practiceSession & 1) {
+    if (practiceActive(practiceSession)) {
+      stopPracticePlayback();
       practiceSession++;
       practiceState.store(practiceSession, std::memory_order_release);
     }
@@ -1141,10 +1227,10 @@ void publishDecodedSymbol(const char* text, bool printable) {
     special = true;
     postOutput(text, false, true, false);
     edgeHead = edgeCount = 0;
-  } else if (!(practiceSession & 1) && handleOfflineActivation(text)) {
+  } else if (!practiceActive(practiceSession) && handleOfflineActivation(text)) {
     special = true;
     postOutput(text, false, true, false);
-  } else if ((practiceSession & 1) && !strcmp(text, "\n")) {
+  } else if (practiceActive(practiceSession) && !strcmp(text, "\n")) {
     awaitingCommandSelector = false;
     startPractice();
     special = true;
@@ -1152,17 +1238,17 @@ void publishDecodedSymbol(const char* text, bool printable) {
     if (!strcmp(text, "<CMD>")) {
       awaitingCommandSelector = true;
       special = true;
-      if (!(practiceSession & 1)) {
+      if (!practiceActive(practiceSession)) {
         postOutput("", true, true, false);
       }
     } else if (awaitingCommandSelector) {
       awaitingCommandSelector = false;
       special = true;
-      if (practiceSession & 1) {
+      if (practiceActive(practiceSession)) {
         postPractice("USE BT OR SK");
         startCommandAck(false);
       } else if (!strcmp(text, "P")) {
-        if (keyboardEpoch & 1) {
+        if (keyboardOnline(keyboardEpoch)) {
           postOutput("<OFF>", false, true, false);
           startCommandAck(false);
         } else {
@@ -1172,26 +1258,33 @@ void publishDecodedSymbol(const char* text, bool printable) {
       } else if (postOutput(text, true, true, true)) {
         startCommandAck(commandIndex(text[0]) >= 0);
       }
-    } else if (practiceSession & 1) {
-      addPracticeSymbol(text);
+    } else if (practiceActive(practiceSession)) {
+      if (recognized && !strcmp(text, "?")) {
+        startPracticePlayback();
+        special = true;
+      } else {
+        addPracticeSymbol(text);
+      }
     } else {
       postOutput(text, false, true, true);
     }
   }
-  pendingWordSpace = !special && (printable || (practiceSession & 1));
+  pendingWordSpace = !special && (printable || practiceActive(practiceSession));
 }
 
 // Decode one completed Morse pattern and publish its output snapshot.
 void flushChar() {
   morseSymbol[symbolLength] = 0;
   const char* text = awaitingCommandSelector ? "<?>" : "?";
+  bool recognized = false;
   for (const auto& entry : MORSE) {
     if (!strcmp(entry.pattern, morseSymbol)) {
       text = entry.text;
+      recognized = true;
       break;
     }
   }
-  publishDecodedSymbol(text, isPrintableAscii(text));
+  publishDecodedSymbol(text, isPrintableAscii(text), recognized);
   symbolLength = 0;
   symbolDitSum = symbolDahSum = 0;
   symbolDitCount = symbolDahCount = 0;
@@ -1234,7 +1327,7 @@ void processOutputText(const char* text, bool command, bool usb, unsigned int ev
                        float eventDitUs, float eventPhaseErrorDits) {
   displayDitUs = eventDitUs;
   displayPhaseErrorDits = eventPhaseErrorDits;
-  bool usbEligible = usb && (usbEpoch & 1) &&
+  bool usbEligible = usb && keyboardOnline(usbEpoch) &&
                      eventEpoch == usbEpoch &&
                      keyboardState.load(std::memory_order_acquire) == usbEpoch;
   if (text[0] || command) {
@@ -1280,7 +1373,8 @@ void loop() {
   syncKeyboardState();
   unsigned int currentPractice = practiceState.load(std::memory_order_acquire);
   if (currentPractice != displayPracticeState) {
-    if ((displayPracticeState & 1) && !(currentPractice & 1) && !(usbEpoch & 1)) {
+    if (practiceActive(displayPracticeState) && !practiceActive(currentPractice) &&
+        !keyboardOnline(usbEpoch)) {
       drawIdle();
     }
     displayPracticeState = currentPractice;
@@ -1290,7 +1384,7 @@ void loop() {
   if (queue_try_remove(&outputQueue, &event)) {
     if (event.practice) {
       if (event.practiceSession == practiceState.load(std::memory_order_acquire) &&
-          (event.practiceSession & 1)) {
+          practiceActive(event.practiceSession)) {
         drawPractice(event.practiceTarget, event.practiceAttempt, event.practiceFeedback);
         Serial.print("\nPractice: ");
         Serial.print(event.practiceTarget);
@@ -1313,10 +1407,10 @@ void loop() {
       bool beforeReset = (int32_t)(event.keyboardEpoch - displayResetEpoch) < 0;
       bool shutdown = !strcmp(event.text, "<SK>");
       if (beforeReset || (shutdown && event.keyboardEpoch == displayResetEpoch) ||
-          (!(usbEpoch & 1) &&
+          (!keyboardOnline(usbEpoch) &&
            (event.keyboardEpoch != usbEpoch || shutdown))) {
         drawIdle();
-        if (usbEpoch & 1) {
+        if (keyboardOnline(usbEpoch)) {
           leaveIdle();
         }
       }
@@ -1350,25 +1444,33 @@ void setup1() {
   updatePixel(lastEdgeUs, true);
 }
 
+void updateCtrlModifiers(bool straightKeyDown) {
+  uint8_t modifier = 0;
+  if (ctrlMode.load(std::memory_order_acquire) &&
+      keyboardOnline(keyboardEpoch) &&
+      keyboardState.load(std::memory_order_acquire) == keyboardEpoch) {
+    if (paddleMode) {
+      modifier = (ditStable == LOW ? 1 : 0) | (ringStable == LOW ? 2 : 0);
+    } else if (straightKeyDown) {
+      modifier = 1;
+    }
+  }
+  if (modifier != ctrlModifiers.load(std::memory_order_relaxed)) {
+    ctrlModifiers.store(modifier, std::memory_order_release);
+  }
+}
+
 // Handle an accepted straight-key down edge or the start of a generated paddle
 // mark. gapUs is the time since the preceding release (or startup). The caller
 // updates lastKeyLevel and lastEdgeUs after this function returns.
 void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
-  // Signal the edge before feedback or scoring; a new mark interrupts an ack.
+  // Signal the edge before feedback or scoring; a new mark interrupts playback.
   setKeyDownOutput(true);
   commandAckPhase = 0;
   commandAckPattern = nullptr;
+  stopPracticePlayback();
   tone(BUZZER, TONE_HZ);
-  // Paddle modifiers follow the physical contacts in syncCtrlModifiers().
-  if (!paddleMode) {
-    uint8_t modifier = 0;
-    if (ctrlMode.load(std::memory_order_acquire) &&
-        (keyboardEpoch & 1) &&
-        keyboardState.load(std::memory_order_acquire) == keyboardEpoch) {
-      modifier = 1;
-    }
-    ctrlModifiers.store(modifier, std::memory_order_release);
-  }
+  updateCtrlModifiers(true);
   anchorDown = true;
 
   bool wordGap = gapUs > 5 * ditUs;
@@ -1397,7 +1499,7 @@ void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
   }
   // Record a new anchor or an automatic paddle edge without scoring it.
   pushEdge(nowUs);
-  updatePixel(nowUs, (keyboardEpoch & 1) != 0);
+  updatePixel(nowUs, keyboardOnline(keyboardEpoch));
 }
 
 // Complete a mark using the pre-adaptation dit length. Paddle marks are
@@ -1405,12 +1507,10 @@ void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
 void handleKeyRelease(unsigned long nowUs, unsigned long markUs) {
   setKeyDownOutput(false);
   noTone(BUZZER);
-  if (!paddleMode) {
-    ctrlModifiers.store(0, std::memory_order_release);
-  }
+  updateCtrlModifiers(false);
   anchorDown = false;
   bool dah = paddleMode ? paddleDah : markUs > 2 * ditUs;
-  if ((practiceSession & 1) && !paddleMode) {
+  if (practiceActive(practiceSession) && !paddleMode) {
     if (dah) {
       symbolDahSum += markUs;
       symbolDahCount++;
@@ -1421,7 +1521,7 @@ void handleKeyRelease(unsigned long nowUs, unsigned long markUs) {
   }
   if (paddleMode) {
     pushEdge(nowUs);
-    updatePixel(nowUs, (keyboardEpoch & 1) != 0);
+    updatePixel(nowUs, keyboardOnline(keyboardEpoch));
   } else {
     scoreEdge(nowUs);
   }
@@ -1434,29 +1534,18 @@ void handleKeyRelease(unsigned long nowUs, unsigned long markUs) {
 }
 
 void syncCtrlModifiers() {
-  uint8_t modifier = 0;
-  if (ctrlMode.load(std::memory_order_acquire) &&
-      (keyboardEpoch & 1) &&
-      keyboardState.load(std::memory_order_acquire) == keyboardEpoch) {
-    if (paddleMode) {
-      modifier = (ditStable == LOW ? 1 : 0) | (ringStable == LOW ? 2 : 0);
-    } else if (lastKeyLevel == LOW) {
-      modifier = 1;
-    }
-  }
-  if (modifier != ctrlModifiers.load(std::memory_order_relaxed)) {
-    ctrlModifiers.store(modifier, std::memory_order_release);
-  }
+  updateCtrlModifiers(lastKeyLevel == LOW);
 }
 
 // While the key is up, finish a character before considering its word space.
 // The else-if defers the space to the next poll if both thresholds have passed.
 void processKeyUpTimeouts(unsigned long nowUs, unsigned long gapUs) {
   serviceCommandAck(nowUs);
+  servicePracticePlayback(nowUs);
   if (symbolLength > 0 && gapUs > 2.5 * ditUs) {
     flushChar();
   } else if (pendingWordSpace && gapUs > 5 * ditUs) {
-    if (practiceSession & 1) {
+    if (practiceActive(practiceSession)) {
       finishPracticeAttempt();
     } else {
       postOutput(" ", false, false, true);
@@ -1476,27 +1565,23 @@ void processKeyUpTimeouts(unsigned long nowUs, unsigned long gapUs) {
   }
 }
 
+void updatePaddleInput(unsigned long nowUs, bool level, bool& candidate,
+                       bool& stable, unsigned long& changedUs, unsigned int memoryBit) {
+  if (level != candidate) {
+    candidate = level;
+    changedUs = nowUs;
+  }
+  if (stable != candidate && nowUs - changedUs >= DEBOUNCE_US) {
+    stable = candidate;
+    if (stable == LOW) {
+      paddleMemory |= memoryBit;
+    }
+  }
+}
+
 void updatePaddleInputs(unsigned long nowUs, bool tip, bool ring) {
-  if (tip != ditCandidate) {
-    ditCandidate = tip;
-    ditChangedUs = nowUs;
-  }
-  if (ditStable != ditCandidate && nowUs - ditChangedUs >= DEBOUNCE_US) {
-    ditStable = ditCandidate;
-    if (ditStable == LOW) {
-      paddleMemory |= 1;
-    }
-  }
-  if (ring != ringCandidate) {
-    ringCandidate = ring;
-    ringChangedUs = nowUs;
-  }
-  if (ringStable != ringCandidate && nowUs - ringChangedUs >= DEBOUNCE_US) {
-    ringStable = ringCandidate;
-    if (ringStable == LOW) {
-      paddleMemory |= 2;
-    }
-  }
+  updatePaddleInput(nowUs, tip, ditCandidate, ditStable, ditChangedUs, 1);
+  updatePaddleInput(nowUs, ring, ringCandidate, ringStable, ringChangedUs, 2);
 }
 
 // Generate one- or three-dit marks from debounced contacts and remembered
