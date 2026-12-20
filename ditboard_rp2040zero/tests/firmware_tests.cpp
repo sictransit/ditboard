@@ -2212,6 +2212,11 @@ void testCallsignPractice() {
   drainOutput();
   assert(practiceFinished && std::string(practiceAttempt) == "S1A");
   assert(serialText.find("DAHS SHORT") != std::string::npos);
+  assert(pixelRgb == 0x00ff00);
+  testCore = 1;
+  testTime += PRACTICE_FLASH_US + 1;
+  loop1();
+  assert(pixelRgb == 0xff00ff);
   assert(reports.empty());
 
   practiceCharacter("...", 240000);
@@ -2242,6 +2247,7 @@ void testCallsignPractice() {
   drainOutput();
   assert(!(keyboardEpoch & 1) && std::string(practiceAttempt) == "VVV");
   assert(serialText.find("CHECK COPY") != std::string::npos && reports.empty());
+  assert(pixelRgb == 0xff0000);
 
   decode("........");
   testTime += (unsigned long)(6 * ditUs);
@@ -2291,6 +2297,7 @@ void testCallsignPractice() {
   practiceDahSum = 384000;
   paddleMode = true;
   serialText.clear();
+  testCore = 1;
   finishPracticeAttempt();
   drainOutput();
   assert(serialText.find("COPY OK") != std::string::npos);

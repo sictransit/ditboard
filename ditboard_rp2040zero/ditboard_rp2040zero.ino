@@ -311,10 +311,21 @@ void pixelOff() {
 // Brightness is capped in setup1() with setBrightness(40).
 bool pixelBlue = false;
 bool pixelPractice = false;
+// Practice result flash: 0 = none, 1 = green (success), 2 = red (failure).
+const unsigned long PRACTICE_FLASH_US = 600000;
+int practiceFlash = 0;
+int pixelFlash = 0;
+unsigned long practiceFlashStartUs = 0;
 
 void pixelShow(bool blue, bool practice) {
   if (practice) {
-    pixel.setPixelColor(0, pixel.Color(255, 0, 255));
+    if (practiceFlash == 1) {
+      pixel.setPixelColor(0, pixel.Color(0, 255, 0));
+    } else if (practiceFlash == 2) {
+      pixel.setPixelColor(0, pixel.Color(255, 0, 0));
+    } else {
+      pixel.setPixelColor(0, pixel.Color(255, 0, 255));
+    }
   } else if (!blue) {
     float t = qualityT(phaseError);
     pixel.setPixelColor(0, pixel.Color((uint8_t)(255 * t), (uint8_t)(255 * (1 - t)), 0));
@@ -325,6 +336,7 @@ void pixelShow(bool blue, bool practice) {
   pixelOn = true;
   pixelBlue = blue;
   pixelPractice = practice;
+  pixelFlash = practice ? practiceFlash : 0;
 }
 
 bool referenceWaveActive = false, referenceWaveHigh = false;
@@ -380,6 +392,9 @@ void updatePixel(unsigned long now, bool force) {
   bool practice = practiceActive(practiceSession);
   bool blue = !practice && (awaitingCommandSelector || !keyboardOnline(keyboardEpoch));
   bool on;
+  if (practice && practiceFlash && now - practiceFlashStartUs >= PRACTICE_FLASH_US) {
+    practiceFlash = 0;
+  }
   if (practice) {
     on = true;
   } else if (keyboardOnline(keyboardEpoch)) {
@@ -401,7 +416,7 @@ void updatePixel(unsigned long now, bool force) {
       pixelOff();
     }
   } else if (!pixelOn || pixelBlue != blue || pixelPractice != practice ||
-             (force && !blue && !practice)) {
+             (practice && pixelFlash != practiceFlash) || (force && !blue && !practice)) {
     pixelShow(blue, practice);
   }
 }
@@ -488,6 +503,7 @@ bool postOutput(const char* text, bool command, bool trace, bool usb) {
 }
 
 void resetPracticeAttempt() {
+  practiceFlash = 0;
   practiceAttempt[0] = 0;
   practiceLength = 0;
   practiceOverflow = practiceFinished = false;
@@ -625,6 +641,9 @@ void finishPracticeAttempt() {
       }
     }
   }
+  practiceFlash = strcmp(feedback, "CHECK COPY") ? 1 : 2;
+  practiceFlashStartUs = micros();
+  updatePixel(practiceFlashStartUs, false);
   postPractice(feedback);
 }
 
