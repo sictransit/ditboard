@@ -308,6 +308,7 @@ void resetFixture() {
   offlineBlinkT = testTime;
   offlineBlueOn = true;
   pixelOn = false;
+  pixelBlue = pixelPractice = false;
   pixelRgb = 0;
   haveAnchor = referenceActive = false;
   phaseError = Q_GOOD;
@@ -2298,6 +2299,23 @@ void testCallsignPractice() {
   assert(idleScreen && serialText.find("SEND CALL") == std::string::npos);
 }
 
+void testPracticePixel() {
+  resetFixture();
+  decode("-.-.-");
+  decode(".--.");
+  assert(practiceActive(practiceSession));
+  loop1();
+  assert(pixelRgb == 0xff00ff);
+
+  testTime += 2 * OFFLINE_BLINK_US;
+  loop1();
+  assert(pixelRgb == 0xff00ff);
+
+  decode("...-.-");
+  loop1();
+  assert(!practiceActive(practiceSession) && pixelRgb == 255);
+}
+
 void testPracticeDisplay() {
   resetFixture();
   testCore = 0;
@@ -2431,6 +2449,7 @@ int main() {
   testRepeatedVAcquisition();
   testPracticePlayback();
   testCallsignPractice();
+  testPracticePixel();
   testPracticeDisplay();
   testMetronomeDisplay();
   testSpeed();

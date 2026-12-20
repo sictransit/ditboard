@@ -489,6 +489,9 @@ Offline, the LED blinks **blue for one second, then off for one second**, indepe
 reference timeouts. It does not show quality colours until `VVV` activates the keyboard. `<SK>` immediately
 restarts the offline blink with blue on.
 
+During callsign practice, the LED stays **magenta** to distinguish the active exercise from offline idle.
+This indicator takes precedence over the offline blink and the command-selector colour.
+
 Online, while the reference is running, the LED is lit while the wave is "negative" (the key should be down)
 and dark while it is "positive": a blink at the dit rate, locked to your own keying. Its colour is the quality
 colour. Ten dits after the last key-up the reference stops and quality resets; the LED then stays off online,

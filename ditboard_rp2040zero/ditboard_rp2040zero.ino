@@ -310,9 +310,12 @@ void pixelOff() {
 // Online colour is a straight green->red blend (middle = dim olive/yellow).
 // Brightness is capped in setup1() with setBrightness(40).
 bool pixelBlue = false;
+bool pixelPractice = false;
 
-void pixelShow(bool blue) {
-  if (!blue) {
+void pixelShow(bool blue, bool practice) {
+  if (practice) {
+    pixel.setPixelColor(0, pixel.Color(255, 0, 255));
+  } else if (!blue) {
     float t = qualityT(phaseError);
     pixel.setPixelColor(0, pixel.Color((uint8_t)(255 * t), (uint8_t)(255 * (1 - t)), 0));
   } else {
@@ -321,6 +324,7 @@ void pixelShow(bool blue) {
   pixel.show();
   pixelOn = true;
   pixelBlue = blue;
+  pixelPractice = practice;
 }
 
 bool referenceWaveActive = false, referenceWaveHigh = false;
@@ -373,9 +377,12 @@ void updateReferenceOutput(unsigned long now) {
 // masks core 1 interrupts while feeding PIO. Actual timing depends on the library.
 void updatePixel(unsigned long now, bool force) {
   updateReferenceOutput(now);
-  bool blue = awaitingCommandSelector || !keyboardOnline(keyboardEpoch);
+  bool practice = practiceActive(practiceSession);
+  bool blue = !practice && (awaitingCommandSelector || !keyboardOnline(keyboardEpoch));
   bool on;
-  if (keyboardOnline(keyboardEpoch)) {
+  if (practice) {
+    on = true;
+  } else if (keyboardOnline(keyboardEpoch)) {
     on = referenceWaveHigh;
   } else {
     unsigned long elapsed = now - offlineBlinkT;
@@ -393,8 +400,9 @@ void updatePixel(unsigned long now, bool force) {
     if (pixelOn) {
       pixelOff();
     }
-  } else if (!pixelOn || pixelBlue != blue || (force && !blue)) {
-    pixelShow(blue);
+  } else if (!pixelOn || pixelBlue != blue || pixelPractice != practice ||
+             (force && !blue && !practice)) {
+    pixelShow(blue, practice);
   }
 }
 
