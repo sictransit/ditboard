@@ -7,6 +7,7 @@
 *-save.pro
 *-save.kicad_pcb
 _autosave-*
+__pycache__/
 ~*.lck
 fp-info-cache
 .history/

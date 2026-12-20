@@ -20,6 +20,11 @@ int displayHorizontalLines = 0;
 int displayClears = 0;
 std::vector<std::pair<int, int>> displayVerticalLines;
 std::vector<std::pair<int, std::string>> displayText;
+struct DisplayTextDraw {
+  int x, y, font, color;
+  std::string text;
+};
+std::vector<DisplayTextDraw> displayTextDraws;
 int pixelRgb = 0;
 std::string serialText;
 std::deque<char> serialInput;
@@ -40,6 +45,7 @@ std::vector<char> timingOutput;
 #define NEO_KHZ800 0
 #define u8g2_font_6x10_tf 0
 #define u8g2_font_7x13_tf 1
+#define u8g2_font_10x20_tf 2
 #define KEY_UP_ARROW 0xDA
 #define KEY_DOWN_ARROW 0xD9
 #define KEY_LEFT_ARROW 0xD8
@@ -132,9 +138,10 @@ struct U8G2_SH1106_128X64_NONAME_F_HW_I2C {
       }
     }
   }
-  void drawStr(int, int y, const char* text) {
+  void drawStr(int x, int y, const char* text) {
     assert(testCore == 0);
     displayText.emplace_back(y, text);
+    displayTextDraws.push_back({x, y, font, color, text});
   }
   void drawHLine(int x, int y, int w) {
     displayHorizontalLines++;
@@ -301,6 +308,7 @@ void resetFixture() {
   offlineBlinkT = testTime;
   offlineBlueOn = true;
   pixelOn = false;
+  pixelBlue = pixelPractice = false;
   pixelRgb = 0;
   haveAnchor = referenceActive = false;
   phaseError = Q_GOOD;
@@ -2228,7 +2236,7 @@ void testCallsignPractice() {
   assert(std::string(practiceTarget) != "S1A" && serialText.find("SEND CALL") != std::string::npos);
   assert(!pendingWordSpace && reports.empty());
   assert(std::find(displayText.begin(), displayText.end(),
-                   std::make_pair(40, std::string("? LISTEN <BT> NEXT"))) != displayText.end());
+                   std::make_pair(50, std::string("? <BT> <SK>"))) != displayText.end());
 
   strcpy(practiceTarget, "S1A");
   decode("...");
@@ -2291,6 +2299,109 @@ void testCallsignPractice() {
   assert(idleScreen && serialText.find("SEND CALL") == std::string::npos);
 }
 
+void testPracticePixel() {
+  resetFixture();
+  decode("-.-.-");
+  decode(".--.");
+  assert(practiceActive(practiceSession));
+  loop1();
+  assert(pixelRgb == 0xff00ff);
+
+  testTime += 2 * OFFLINE_BLINK_US;
+  loop1();
+  assert(pixelRgb == 0xff00ff);
+
+  decode("...-.-");
+  loop1();
+  assert(!practiceActive(practiceSession) && pixelRgb == 255);
+}
+
+void testPracticeDisplay() {
+  resetFixture();
+  testCore = 0;
+  auto hasDraw = [](int x, int y, int font, int color, const char* text) {
+    return std::find_if(displayTextDraws.begin(), displayTextDraws.end(),
+                        [&](const DisplayTextDraw& draw) {
+      return draw.x == x && draw.y == y && draw.font == font &&
+             draw.color == color && draw.text == text;
+    }) != displayTextDraws.end();
+  };
+  auto checkBounds = [] {
+    for (const auto& draw : displayTextDraws) {
+      int width = draw.font == u8g2_font_10x20_tf ? 10 : 6;
+      int height = draw.font == u8g2_font_10x20_tf ? 20 : 10;
+      assert(draw.x >= 0 && draw.x + width * (int)draw.text.size() <= 128);
+      assert(draw.y >= 0 && draw.y + height <= 64);
+    }
+  };
+
+  displayTextDraws.clear();
+  drawPractice("SM5ABC", "SX", "SENDING", false, false);
+  assert(hasDraw(0, 0, u8g2_font_10x20_tf, 1, "S"));
+  assert(hasDraw(85, 0, u8g2_font_10x20_tf, 1, "C"));
+  assert(hasDraw(10, 10, u8g2_font_6x10_tf, 1, "S"));
+  assert(hasDraw(27, 10, u8g2_font_6x10_tf, 0, "X"));
+  assert(!hasDraw(44, 10, u8g2_font_6x10_tf, 0, "-"));
+  assert(hasDraw(0, 30, u8g2_font_6x10_tf, 1, "SENDING"));
+  assert(hasDraw(0, 50, u8g2_font_6x10_tf, 1, "? <BT> <SK>"));
+  assert(u8g2.font == u8g2_font_7x13_tf && u8g2.color == 1 && dirty == 0xff);
+  checkBounds();
+
+  displayTextDraws.clear();
+  drawPractice("SM5ABC", "SX", "CHECK COPY", true, false);
+  assert(hasDraw(44, 10, u8g2_font_6x10_tf, 0, "-"));
+  assert(hasDraw(95, 10, u8g2_font_6x10_tf, 0, "-"));
+  assert(!hasDraw(0, 30, u8g2_font_6x10_tf, 1, "CHECK COPY"));
+  checkBounds();
+
+  displayTextDraws.clear();
+  drawPractice("K1ABC", "K1ABC?X", "CHECK COPY", true, true);
+  assert(hasDraw(95, 10, u8g2_font_6x10_tf, 0, "?"));
+  assert(hasDraw(102, 10, u8g2_font_6x10_tf, 0, "X"));
+  assert(hasDraw(110, 10, u8g2_font_6x10_tf, 1, "+"));
+  assert(hasDraw(0, 30, u8g2_font_6x10_tf, 1, "TOO LONG"));
+  checkBounds();
+
+  displayTextDraws.clear();
+  drawPractice("SM5ABC", "SM5ABC", "AVG DAHS SHORT", true, false);
+  assert(hasDraw(95, 10, u8g2_font_6x10_tf, 1, "C"));
+  assert(hasDraw(0, 30, u8g2_font_6x10_tf, 1, "AVG DAHS SHORT"));
+  checkBounds();
+
+  displayTextDraws.clear();
+  drawPractice("SM5ABC", "S?5ABC", "CHECK COPY", true, false);
+  assert(hasDraw(27, 10, u8g2_font_6x10_tf, 0, "?"));
+  checkBounds();
+
+  resetFixture();
+  decode("-.-.-");
+  decode(".--.");
+  drainOutput();
+  strcpy(practiceTarget, "SM5ABC");
+  strcpy(practiceAttempt, "SM5ABCX");
+  practiceLength = 7;
+  practiceOverflow = true;
+  testCore = 1;
+  finishPracticeAttempt();
+  practiceOverflow = false;
+  displayTextDraws.clear();
+  serialText.clear();
+  drainOutput();
+  assert(hasDraw(110, 10, u8g2_font_6x10_tf, 1, "+"));
+  assert(hasDraw(0, 30, u8g2_font_6x10_tf, 1, "TOO LONG"));
+  assert(serialText.find("CHECK COPY") != std::string::npos);
+  checkBounds();
+
+  strcpy(practiceAttempt, "SM");
+  practiceLength = 2;
+  testCore = 1;
+  finishPracticeAttempt();
+  practiceFinished = false;
+  displayTextDraws.clear();
+  drainOutput();
+  assert(hasDraw(44, 10, u8g2_font_6x10_tf, 0, "-"));
+}
+
 int main() {
   outputReady.store(false);
   std::thread timingSetup([] { testCore = 1; setup1(); });
@@ -2338,6 +2449,8 @@ int main() {
   testRepeatedVAcquisition();
   testPracticePlayback();
   testCallsignPractice();
+  testPracticePixel();
+  testPracticeDisplay();
   testMetronomeDisplay();
   testSpeed();
   testParisSpeedAcquisition();
