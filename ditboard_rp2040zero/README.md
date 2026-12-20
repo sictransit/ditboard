@@ -111,6 +111,9 @@ At boot and when `<SK>` takes the keyboard offline, the OLED shows DitBoard, the
 attribution, the `VVV`/`<SK>` controls, and the practice command. Entering idle clears the displayed text and trace history;
 the next decoded output switches to the normal layout below with fresh text and keying history.
 
+After one minute with nothing to show, the OLED blanks itself to prevent burn-in and wakes automatically the next time
+anything is drawn.
+
 The status row begins with `OFF` while offline and `CW` while online. WPM and Q remain local feedback in both modes.
 
 ```
@@ -145,7 +148,8 @@ than five estimated dits to finish the attempt. Each decoded character appears i
 the right of its target character. Inverted characters indicate positional mismatches or extra
 characters; after the attempt finishes, inverted `-` marks missing characters. A `+` indicates
 more decoded characters than fit in the attempt buffer. The compact `? <BT> <SK>` reminder shows
-the available controls. The display also shows:
+the available controls. The RGB LED flashes green for a correct copy and red for `CHECK COPY` when an attempt
+finishes. The display also shows:
 
 - `TOO LONG` if the attempt exceeds the buffer;
 - `AVG DAHS SHORT` or `AVG DAHS LONG` for a correct straight-key attempt whose average dah-to-dit
@@ -489,8 +493,10 @@ Offline, the LED blinks **blue for one second, then off for one second**, indepe
 reference timeouts. It does not show quality colours until `VVV` activates the keyboard. `<SK>` immediately
 restarts the offline blink with blue on.
 
-During callsign practice, the LED stays **magenta** to distinguish the active exercise from offline idle.
-This indicator takes precedence over the offline blink and the command-selector colour.
+During callsign practice, the LED stays **warm white** to distinguish the active exercise from offline idle.
+When an attempt finishes it flashes **green** for 0.6 s if the copy matches the target (including the
+average-dah timing warnings) or **red** for `CHECK COPY`, then returns to warm white; starting a new attempt
+cancels the flash. These indicators take precedence over the offline blink and the command-selector colour.
 
 Online, while the reference is running, the LED is lit while the wave is "negative" (the key should be down)
 and dark while it is "positive": a blink at the dit rate, locked to your own keying. Its colour is the quality
@@ -516,6 +522,9 @@ The display is driven in **full-buffer** mode, but sent in pieces:
 - `serviceDisplay()` sends the lowest dirty page (128 bytes, roughly 3 ms at 400 kHz) and is called **once per
   core 0 loop pass**, even while the key is down. Core 1 continues polling independently.
 - The text area (pages 0..4) and the trace (pages 5..7) never share a page.
+- To prevent OLED burn-in, the display is powered off (`setPowerSave(1)`) after `DISPLAY_BLANK_MS` (1 minute) with
+  nothing drawn. Every draw marks pages dirty through `markPages()`, which wakes it, so blanking never changes
+  behaviour or hides new output.
 
 Trace rendering (`renderTrace`) walks the 128 pixel columns left to right. Each column maps to a time (6 px per
 dit, window ending when the character was flushed). The reference wave advances the stored segment that
@@ -545,6 +554,7 @@ live-reference speed update between edges.
 | thresholds in code | 2 / 2.5 / 5 dits | dit-dah, end of character, end of word |
 | `PX_PER_DIT` | 6 | trace time scale |
 | `ROWS`, `TRACE_Y`, `KEY_Y/H`, `REF_Y/H` | 2, 40, 41/11, 55/8 | display geometry (keep `TRACE_Y` a multiple of 8) |
+| `DISPLAY_BLANK_MS` | 60000 | OLED is powered off after this long with nothing drawn; any draw wakes it |
 | `setBrightness` | 40 | RGB LED brightness (0-255) |
 | `KEY_DOWN_PIN` | 12 | accepted key-down scope output; `-1` disables it |
 | `DIT_TRAIN_PIN` | 11 | dit-train reference scope output; `-1` disables it |
@@ -594,7 +604,7 @@ live-reference speed update between edges.
 | No USB keyboard output | key VVV in one word to go online; select Pico SDK USB stack, use a data cable, focus a text editor |
 | LED keeps blinking blue after VVV | check Serial/OLED shows three Vs, with no intervening character or word gap |
 | Wrong punctuation over USB | match the host layout to `KEYBOARD_LAYOUT` in the sketch |
-| Display blank or garbled | SDA/SCL wires, SH1106 vs SSD1306 constructor, that `Wire.setSDA/SCL` run before `u8g2.begin()` |
+| Display blank or garbled | if idle for a minute, it is only blanked and wakes on the next output; otherwise SDA/SCL wires, SH1106 vs SSD1306 constructor, that `Wire.setSDA/SCL` run before `u8g2.begin()` |
 | Display shifted by two pixels | wrong controller type (SSD1306 module) |
 | Stray `E` / `I` characters | raise `DEBOUNCE_US` to ~5000 |
 | No sidetone | transistor pinout, buzzer polarity and diode direction, 5 V wire, R3/R2 values |
