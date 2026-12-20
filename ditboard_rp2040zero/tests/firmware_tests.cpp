@@ -2216,7 +2216,7 @@ void testCallsignPractice() {
   testCore = 1;
   testTime += PRACTICE_FLASH_US + 1;
   loop1();
-  assert(pixelRgb == 0xff5000);
+  assert(pixelRgb == 0xffbe8c);
   assert(reports.empty());
 
   practiceCharacter("...", 240000);
@@ -2333,11 +2333,11 @@ void testPracticePixel() {
   decode(".--.");
   assert(practiceActive(practiceSession));
   loop1();
-  assert(pixelRgb == 0xff5000);
+  assert(pixelRgb == 0xffbe8c);
 
   testTime += 2 * OFFLINE_BLINK_US;
   loop1();
-  assert(pixelRgb == 0xff5000);
+  assert(pixelRgb == 0xffbe8c);
 
   decode("...-.-");
   loop1();

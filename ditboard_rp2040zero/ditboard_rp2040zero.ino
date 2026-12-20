@@ -324,7 +324,7 @@ void pixelShow(bool blue, bool practice) {
     } else if (practiceFlash == 2) {
       pixel.setPixelColor(0, pixel.Color(255, 0, 0));
     } else {
-      pixel.setPixelColor(0, pixel.Color(255, 80, 0));
+      pixel.setPixelColor(0, pixel.Color(255, 190, 140));
     }
   } else if (!blue) {
     float t = qualityT(phaseError);
