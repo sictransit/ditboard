@@ -110,6 +110,10 @@ float practiceDitSum = 0, practiceDahSum = 0;
 int practiceDitCount = 0, practiceDahCount = 0;
 float symbolDitSum = 0, symbolDahSum = 0;
 int symbolDitCount = 0, symbolDahCount = 0;
+int practicePlaybackPhase = 0; // 0 = idle, 1 = tone, 2 = gap
+unsigned long practicePlaybackStartUs = 0, practicePlaybackDitUs = 0;
+int practicePlaybackChar = 0, practicePlaybackElement = 0;
+const char* practicePlaybackPattern = nullptr;
 
 // ---- confidence-based speed tracking (core 1 only) ----
 const int SPEED_WINDOW = 8, SPEED_INLIERS = 7, SPEED_CONFIRM = 3;
@@ -501,7 +505,83 @@ bool postPractice(const char* feedback) {
   return postEvent(event);
 }
 
+const char* practicePatternFor(char c) {
+  for (const auto& entry : MORSE) {
+    if (entry.text[0] == c && entry.text[1] == '\0') {
+      return entry.pattern;
+    }
+  }
+  return nullptr;
+}
+
+void stopPracticePlayback() {
+  if (practicePlaybackPhase == 1) {
+    noTone(BUZZER);
+  }
+  practicePlaybackPhase = 0;
+  practicePlaybackPattern = nullptr;
+}
+
+void startPracticePlayback() {
+  stopPracticePlayback();
+  resetPracticeAttempt();
+  postPractice("LISTENING");
+  practicePlaybackChar = practicePlaybackElement = 0;
+  practicePlaybackPattern = practicePatternFor(practiceTarget[0]);
+  if (!practicePlaybackPattern) {
+    postPractice("PLAYBACK ERROR");
+    return;
+  }
+  commandAckPhase = 0;
+  commandAckPattern = nullptr;
+  practicePlaybackDitUs = (unsigned long)ditUs;
+  practicePlaybackStartUs = micros();
+  practicePlaybackPhase = 1;
+  tone(BUZZER, TONE_HZ);
+}
+
+void servicePracticePlayback(unsigned long nowUs) {
+  if (!practicePlaybackPhase) {
+    return;
+  }
+  unsigned long duration = practicePlaybackDitUs;
+  if (practicePlaybackPhase == 1 && practicePlaybackPattern[practicePlaybackElement] == '-') {
+    duration *= 3;
+  } else if (practicePlaybackPhase == 2 && practicePlaybackElement == 0) {
+    duration *= 3;
+  }
+  if (nowUs - practicePlaybackStartUs < duration) {
+    return;
+  }
+  practicePlaybackStartUs = nowUs;
+  if (practicePlaybackPhase == 2) {
+    practicePlaybackPhase = 1;
+    tone(BUZZER, TONE_HZ);
+    return;
+  }
+  noTone(BUZZER);
+  practicePlaybackElement++;
+  if (!practicePlaybackPattern[practicePlaybackElement]) {
+    practicePlaybackChar++;
+    if (!practiceTarget[practicePlaybackChar]) {
+      practicePlaybackPhase = 0;
+      practicePlaybackPattern = nullptr;
+      postPractice("SEND CALL");
+      return;
+    }
+    practicePlaybackPattern = practicePatternFor(practiceTarget[practicePlaybackChar]);
+    if (!practicePlaybackPattern) {
+      practicePlaybackPhase = 0;
+      postPractice("PLAYBACK ERROR");
+      return;
+    }
+    practicePlaybackElement = 0;
+  }
+  practicePlaybackPhase = 2;
+}
+
 void startPractice() {
+  stopPracticePlayback();
   if (!practiceActive(practiceSession)) {
     practiceSession++;
     practiceState.store(practiceSession, std::memory_order_release);
@@ -681,7 +761,7 @@ void drawPractice(const char* target, const char* attempt, const char* feedback)
   snprintf(sendRow, sizeof sendRow, "SEND: %s", target);
   snprintf(gotRow, sizeof gotRow, "GOT:  %s", attempt);
   const char* rows[] = {"CALLSIGN PRACTICE", sendRow, gotRow, feedback,
-                        "RETRY / <BT> NEXT", "<SK>: exit"};
+                        "? LISTEN <BT> NEXT", "<SK>: exit"};
   drawScreenRows(rows, sizeof rows / sizeof rows[0]);
 }
 
@@ -1135,10 +1215,11 @@ bool handleOfflineActivation(const char* text) {
   return false;
 }
 
-void publishDecodedSymbol(const char* text, bool printable) {
+void publishDecodedSymbol(const char* text, bool printable, bool recognized) {
   bool special = false;
   if (!strcmp(text, "<SK>")) {
     if (practiceActive(practiceSession)) {
+      stopPracticePlayback();
       practiceSession++;
       practiceState.store(practiceSession, std::memory_order_release);
     }
@@ -1178,7 +1259,12 @@ void publishDecodedSymbol(const char* text, bool printable) {
         startCommandAck(commandIndex(text[0]) >= 0);
       }
     } else if (practiceActive(practiceSession)) {
-      addPracticeSymbol(text);
+      if (recognized && !strcmp(text, "?")) {
+        startPracticePlayback();
+        special = true;
+      } else {
+        addPracticeSymbol(text);
+      }
     } else {
       postOutput(text, false, true, true);
     }
@@ -1190,13 +1276,15 @@ void publishDecodedSymbol(const char* text, bool printable) {
 void flushChar() {
   morseSymbol[symbolLength] = 0;
   const char* text = awaitingCommandSelector ? "<?>" : "?";
+  bool recognized = false;
   for (const auto& entry : MORSE) {
     if (!strcmp(entry.pattern, morseSymbol)) {
       text = entry.text;
+      recognized = true;
       break;
     }
   }
-  publishDecodedSymbol(text, isPrintableAscii(text));
+  publishDecodedSymbol(text, isPrintableAscii(text), recognized);
   symbolLength = 0;
   symbolDitSum = symbolDahSum = 0;
   symbolDitCount = symbolDahCount = 0;
@@ -1376,10 +1464,11 @@ void updateCtrlModifiers(bool straightKeyDown) {
 // mark. gapUs is the time since the preceding release (or startup). The caller
 // updates lastKeyLevel and lastEdgeUs after this function returns.
 void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
-  // Signal the edge before feedback or scoring; a new mark interrupts an ack.
+  // Signal the edge before feedback or scoring; a new mark interrupts playback.
   setKeyDownOutput(true);
   commandAckPhase = 0;
   commandAckPattern = nullptr;
+  stopPracticePlayback();
   tone(BUZZER, TONE_HZ);
   updateCtrlModifiers(true);
   anchorDown = true;
@@ -1452,6 +1541,7 @@ void syncCtrlModifiers() {
 // The else-if defers the space to the next poll if both thresholds have passed.
 void processKeyUpTimeouts(unsigned long nowUs, unsigned long gapUs) {
   serviceCommandAck(nowUs);
+  servicePracticePlayback(nowUs);
   if (symbolLength > 0 && gapUs > 2.5 * ditUs) {
     flushChar();
   } else if (pendingWordSpace && gapUs > 5 * ditUs) {
