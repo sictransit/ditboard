@@ -765,7 +765,8 @@ void testHelpCommand() {
   decode("..--..");
   drainOutput();
   assert(serialText == "<HELP>" + helpText);
-  assert(helpText.find("DitBoard 1.0.0\nAuthor: Mike / SM5SYO\n") != std::string::npos);
+  assert(helpText.find(std::string("DitBoard ") + FIRMWARE_VERSION +
+                       "\nAuthor: Mike / SM5SYO\n") != std::string::npos);
   assert(helpText.find("Waveshare RP2040-Zero (RP2040)") != std::string::npos);
   size_t legendPosition = helpText.find("Morse (character: code):\n");
   for (const auto& entry : MORSE) {
