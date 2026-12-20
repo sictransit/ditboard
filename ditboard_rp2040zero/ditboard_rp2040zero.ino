@@ -1403,6 +1403,19 @@ void serviceScreenshot() {
 }
 #endif
 
+// Blank the OLED after a period without output events to prevent burn-in.
+const unsigned long DISPLAY_BLANK_MS = 5UL * 60UL * 1000UL;
+unsigned long lastDisplayActivityMs = 0;
+bool displayBlanked = false;
+
+void wakeDisplay() {
+  lastDisplayActivityMs = millis();
+  if (displayBlanked) {
+    u8g2.setPowerSave(0);
+    displayBlanked = false;
+  }
+}
+
 void loop() {
 #ifdef SCREENSHOT_DUMP
   serviceScreenshot();
@@ -1418,7 +1431,12 @@ void loop() {
   }
   reportDroppedOutput();
   OutputEvent event;
+  if (!displayBlanked && millis() - lastDisplayActivityMs >= DISPLAY_BLANK_MS) {
+    u8g2.setPowerSave(1);
+    displayBlanked = true;
+  }
   if (queue_try_remove(&outputQueue, &event)) {
+    wakeDisplay();
     if (event.practice) {
       if (event.practiceSession == practiceState.load(std::memory_order_acquire) &&
           practiceActive(event.practiceSession)) {
