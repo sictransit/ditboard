@@ -39,7 +39,6 @@ std::atomic<unsigned int> keyboardState{0};
 std::atomic<bool> ctrlMode{false};
 std::atomic<uint8_t> ctrlModifiers{0};        // bit 0 = left Ctrl, bit 1 = right Ctrl
 std::atomic<int> speedDeltaWpm{0};            // core 0 requests, core 1 applies in paddle mode
-std::atomic<unsigned int> keyActivity{0};     // core 1 counts key-down marks so core 0 can wake the OLED
 std::atomic<unsigned int> practiceState{0};   // odd = active; changes on entry and exit
 
 // SH1106 128x64, I2C, "F" = full frame buffer in RAM (1 KB). Uses the hardware I2C
@@ -684,8 +683,22 @@ char lines[ROWS][COLS + 1];        // text shown on the OLED (+1 for the termina
 int curLine = 0, col = 0;          // cursor: current text row and column
 uint8_t dirty = 0;                 // bit n set = page n needs sending
 
+// Blank the OLED after a minute without anything to show to prevent burn-in.
+const unsigned long DISPLAY_BLANK_MS = 60UL * 1000UL;
+unsigned long lastDisplayActivityMs = 0;
+bool displayBlanked = false;
+
+void wakeDisplay() {
+  lastDisplayActivityMs = millis();
+  if (displayBlanked) {
+    u8g2.setPowerSave(0);
+    displayBlanked = false;
+  }
+}
+
 // Mark every 8-pixel page that touches pixel rows y0..y1 as dirty.
 void markPages(int y0, int y1) {
+  wakeDisplay();                   // anything drawn wakes a blanked display
   for (int p = y0 / 8; p <= y1 / 8 && p < 8; p++) {
     dirty |= (1 << p);
   }
@@ -1404,20 +1417,6 @@ void serviceScreenshot() {
 }
 #endif
 
-// Blank the OLED after a period without key or output activity to prevent burn-in.
-const unsigned long DISPLAY_BLANK_MS = 60UL * 1000UL;
-unsigned long lastDisplayActivityMs = 0;
-bool displayBlanked = false;
-unsigned int seenKeyActivity = 0;
-
-void wakeDisplay() {
-  lastDisplayActivityMs = millis();
-  if (displayBlanked) {
-    u8g2.setPowerSave(0);
-    displayBlanked = false;
-  }
-}
-
 void loop() {
 #ifdef SCREENSHOT_DUMP
   serviceScreenshot();
@@ -1433,17 +1432,11 @@ void loop() {
   }
   reportDroppedOutput();
   OutputEvent event;
-  unsigned int currentKeyActivity = keyActivity.load(std::memory_order_acquire);
-  if (currentKeyActivity != seenKeyActivity) {
-    seenKeyActivity = currentKeyActivity;
-    wakeDisplay();
-  }
   if (!displayBlanked && millis() - lastDisplayActivityMs >= DISPLAY_BLANK_MS) {
     u8g2.setPowerSave(1);
     displayBlanked = true;
   }
   if (queue_try_remove(&outputQueue, &event)) {
-    wakeDisplay();
     if (event.practice) {
       if (event.practiceSession == practiceState.load(std::memory_order_acquire) &&
           practiceActive(event.practiceSession)) {
@@ -1529,7 +1522,6 @@ void updateCtrlModifiers(bool straightKeyDown) {
 void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
   // Signal the edge before feedback or scoring; a new mark interrupts playback.
   setKeyDownOutput(true);
-  keyActivity.fetch_add(1, std::memory_order_release);
   commandAckPhase = 0;
   commandAckPattern = nullptr;
   stopPracticePlayback();
