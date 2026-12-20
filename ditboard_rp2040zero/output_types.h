@@ -23,6 +23,7 @@ struct OutputEvent {
   bool trace;
   bool usb;                        // eligible when decoded; offline/control events never qualify
   bool practice;
+  bool practiceFinished, practiceOverflow;
   unsigned int practiceSession;
   char practiceTarget[8], practiceAttempt[8], practiceFeedback[19];
   unsigned int keyboardEpoch;

@@ -497,6 +497,8 @@ uint32_t nextPracticeRandom() {
 bool postPractice(const char* feedback) {
   OutputEvent event{};
   event.practice = true;
+  event.practiceFinished = practiceFinished;
+  event.practiceOverflow = practiceOverflow;
   event.practiceSession = practiceSession;
   event.keyboardEpoch = keyboardEpoch;
   snprintf(event.practiceTarget, sizeof event.practiceTarget, "%s", practiceTarget);
@@ -755,14 +757,41 @@ void drawIdle() {
   idleScreen = true;
 }
 
-void drawPractice(const char* target, const char* attempt, const char* feedback) {
-  char sendRow[22], gotRow[22];
+void drawPractice(const char* target, const char* attempt, const char* feedback,
+                  bool finished, bool overflow) {
+  const int slotWidth = 17, smallX = 10, smallY = 10;
+  int targetLength = strlen(target), attemptLength = strlen(attempt);
   idleScreen = false;
-  snprintf(sendRow, sizeof sendRow, "SEND: %s", target);
-  snprintf(gotRow, sizeof gotRow, "GOT:  %s", attempt);
-  const char* rows[] = {"CALLSIGN PRACTICE", sendRow, gotRow, feedback,
-                        "? LISTEN <BT> NEXT", "<SK>: exit"};
-  drawScreenRows(rows, sizeof rows / sizeof rows[0]);
+  u8g2.clearBuffer();
+  u8g2.setFont(u8g2_font_10x20_tf);
+  for (int i = 0; i < targetLength; i++) {
+    char text[] = {target[i], 0};
+    u8g2.drawStr(i * slotWidth, 0, text);
+  }
+  u8g2.setFont(u8g2_font_6x10_tf);
+  for (int i = 0; i < attemptLength || (finished && i < targetLength); i++) {
+    int x = i < 6 ? i * slotWidth + smallX : 6 * slotWidth;
+    bool missing = i >= attemptLength;
+    bool mismatch = missing || i >= targetLength || attempt[i] != target[i];
+    char text[] = {missing ? '-' : attempt[i], 0};
+    if (mismatch) {
+      u8g2.drawBox(x, smallY, 6, 10);
+      u8g2.setDrawColor(0);
+    }
+    u8g2.drawStr(x, smallY, text);
+    u8g2.setDrawColor(1);
+  }
+  if (overflow) {
+    u8g2.drawStr(110, smallY, "+");
+  }
+  if (overflow && !strcmp(feedback, "CHECK COPY")) {
+    u8g2.drawStr(0, 30, "TOO LONG");
+  } else if (strcmp(feedback, "CHECK COPY")) {
+    u8g2.drawStr(0, 30, feedback);
+  }
+  u8g2.drawStr(0, 50, "? <BT> <SK>");
+  u8g2.setFont(DISPLAY_FONT);
+  markPages(0, 63);
 }
 
 void leaveIdle() {
@@ -1385,7 +1414,8 @@ void loop() {
     if (event.practice) {
       if (event.practiceSession == practiceState.load(std::memory_order_acquire) &&
           practiceActive(event.practiceSession)) {
-        drawPractice(event.practiceTarget, event.practiceAttempt, event.practiceFeedback);
+        drawPractice(event.practiceTarget, event.practiceAttempt, event.practiceFeedback,
+                     event.practiceFinished, event.practiceOverflow);
         Serial.print("\nPractice: ");
         Serial.print(event.practiceTarget);
         Serial.print(" / ");

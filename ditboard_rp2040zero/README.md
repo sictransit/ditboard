@@ -141,12 +141,18 @@ wave is blank before its first recorded edge and after a pause.
 
 With the keyboard **offline**, send `<CMD>` (`-.-.-`), then `P` (`.--.`) within the usual command
 window. The OLED shows a generated callsign-like target. Send it as one word and pause for more
-than five estimated dits to finish the attempt. The display shows the decoded attempt and:
+than five estimated dits to finish the attempt. Each decoded character appears in smaller type to
+the right of its target character. Inverted characters indicate positional mismatches or extra
+characters; after the attempt finishes, inverted `-` marks missing characters. A `+` indicates
+more decoded characters than fit in the attempt buffer. The compact `? <BT> <SK>` reminder shows
+the available controls. The display also shows:
 
-- `CHECK COPY` if the decoded text does not match;
+- `TOO LONG` if the attempt exceeds the buffer;
 - `AVG DAHS SHORT` or `AVG DAHS LONG` for a correct straight-key attempt whose average dah-to-dit
   ratio is below 2.65 or above 3.5, respectively; or
 - `COPY OK` for a correct attempt without that timing indication. This does not guarantee perfect timing.
+
+Serial continues to report `CHECK COPY` when the decoded attempt does not match.
 
 Timing feedback requires at least four dits and two dahs and compares the attempt's measured mean
 mark lengths; it is not the phase-based Q score. It is an indication, not a diagnosis of individual
