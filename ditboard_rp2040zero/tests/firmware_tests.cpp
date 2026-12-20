@@ -63,6 +63,8 @@ template<class T> T constrain(T value, T low, T high) {
   return value < low ? low : value > high ? high : value;
 }
 unsigned long micros() { return testTime; }
+unsigned long millis() { return testTime / 1000; }
+bool oledPowerSave = false;
 bool digitalRead(int pin) { assert(testCore == 1); return pin == 13 ? testRing : testKey; }
 void pinMode(int, int) { assert(testCore == 1); }
 void digitalWrite(int pin, int value) {
@@ -156,6 +158,7 @@ struct U8G2_SH1106_128X64_NONAME_F_HW_I2C {
       pixel(x, y + dy);
     }
   }
+  void setPowerSave(int on) { assert(testCore == 0); oledPowerSave = on; }
   void updateDisplayArea(int, int, int, int) { assert(testCore == 0); displayTransfers++; }
   uint8_t* getBufferPtr() { assert(testCore == 0); return buffer; }
 };
@@ -566,6 +569,24 @@ void testParisSpeedAcquisition() {
   drawStatus();
   assert(displayText.back().first == 0);
   assert(displayText.back().second.find("OFF 13WPM") == 0);
+}
+
+void testDisplayBlanking() {
+  resetOnlineFixture();
+  testCore = 0;
+  markPages(0, 7);
+  loop();
+  assert(!oledPowerSave && !displayBlanked);
+  testTime += (DISPLAY_BLANK_MS - 1) * 1000;
+  loop();
+  assert(!oledPowerSave);
+  testTime += 2000;
+  loop();
+  assert(oledPowerSave && displayBlanked);
+  loop();
+  assert(oledPowerSave);
+  markPages(0, 0);
+  assert(!oledPowerSave && !displayBlanked);
 }
 
 void testCoreIsolationAndSnapshots() {
@@ -2464,6 +2485,7 @@ int main() {
   testOfflineBlink();
   testOfflineBacklog();
   testOfflineIdleScreen();
+  testDisplayBlanking();
   testCtrlMode();
   testPaddleSpeedCommands();  testPaddles();
   std::cout << "PASS: speed confidence/outliers/random tapping/3-48 WPM changes, "
