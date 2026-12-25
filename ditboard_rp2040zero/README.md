@@ -144,8 +144,8 @@ wave is blank before its first recorded edge and after a pause.
 
 With the keyboard **offline**, send `<CMD>` (`-.-.-`), then `P` (`.--.`) within the usual command
 window. The OLED shows a generated callsign-like target. Send it as one word and pause for more
-than five estimated dits to finish the attempt. Each decoded character appears in smaller type to
-the right of its target character. Inverted characters indicate positional mismatches or extra
+than five estimated dits to finish the attempt. Each decoded character appears in the same large type
+directly below its target character. Inverted characters indicate positional mismatches or extra
 characters; after the attempt finishes, inverted `-` marks missing characters. A `+` indicates
 more decoded characters than fit in the attempt buffer. The compact `? <BT> <SK>` reminder shows
 the available controls. The RGB LED flashes green for a correct copy and red for `CHECK COPY` when an attempt
