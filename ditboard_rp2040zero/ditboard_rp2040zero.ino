@@ -321,10 +321,8 @@ void pixelShow(bool blue, bool practice) {
   if (practice) {
     if (practiceFlash == 1) {
       pixel.setPixelColor(0, pixel.Color(0, 255, 0));
-    } else if (practiceFlash == 2) {
-      pixel.setPixelColor(0, pixel.Color(255, 0, 0));
     } else {
-      pixel.setPixelColor(0, pixel.Color(255, 190, 140));
+      pixel.setPixelColor(0, pixel.Color(255, 0, 0));
     }
   } else if (!blue) {
     float t = qualityT(phaseError);
@@ -396,7 +394,7 @@ void updatePixel(unsigned long now, bool force) {
     practiceFlash = 0;
   }
   if (practice) {
-    on = true;
+    on = practiceFlash != 0;
   } else if (keyboardOnline(keyboardEpoch)) {
     on = referenceWaveHigh;
   } else {
@@ -410,7 +408,7 @@ void updatePixel(unsigned long now, bool force) {
     }
     on = offlineBlueOn;
   }
-  on = on || awaitingCommandSelector;
+  on = on || (!practice && awaitingCommandSelector);
   if (!on) {
     if (pixelOn) {
       pixelOff();

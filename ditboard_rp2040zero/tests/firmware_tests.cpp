@@ -2222,7 +2222,7 @@ void testCallsignPractice() {
   testCore = 1;
   testTime += PRACTICE_FLASH_US + 1;
   loop1();
-  assert(pixelRgb == 0xffbe8c);
+  assert(pixelRgb == 0 && !pixelOn);
   assert(reports.empty());
 
   practiceCharacter("...", 240000);
@@ -2335,11 +2335,26 @@ void testCallsignPractice() {
 
 void testPracticePixel() {
   resetFixture();
+  updatePixel(testTime, true);
+  assert(pixelRgb == 255 && pixelOn);
   decode("-.-.-");
   decode(".--.");
   assert(practiceActive(practiceSession));
   loop1();
-  assert(pixelRgb == 0xffbe8c);
+  assert(pixelRgb == 0 && !pixelOn);
+
+  testTime += 2 * OFFLINE_BLINK_US;
+  loop1();
+  assert(pixelRgb == 0 && !pixelOn);
+
+  lastEdgeUs = testTime;
+  decode("-.-.-");
+  assert(awaitingCommandSelector);
+  loop1();
+  assert(pixelRgb == 0 && !pixelOn);
+  decode("...");
+  loop1();
+  assert(pixelRgb == 0 && !pixelOn);
 
   strcpy(practiceTarget, "S");
   strcpy(practiceAttempt, "S");
@@ -2347,9 +2362,17 @@ void testPracticePixel() {
   finishPracticeAttempt(testTime);
   assert(pixelRgb == 0x00ff00);
 
-  testTime += 2 * OFFLINE_BLINK_US;
+  testTime += PRACTICE_FLASH_US;
   loop1();
-  assert(pixelRgb == 0xffbe8c);
+  assert(pixelRgb == 0 && !pixelOn);
+
+  strcpy(practiceAttempt, "E");
+  finishPracticeAttempt(testTime);
+  assert(pixelRgb == 0xff0000);
+  lastEdgeUs = testTime;
+  decode(".");
+  loop1();
+  assert(pixelRgb == 0 && !pixelOn);
 
   decode("...-.-");
   loop1();
@@ -2382,7 +2405,7 @@ void testPracticePixelTiming() {
       assert(pixelRgb == (correct ? 0x00ff00 : 0xff0000));
       testTime++;
       loop1();
-      assert(pixelRgb == 0xffbe8c);
+      assert(pixelRgb == 0 && !pixelOn);
     }
   }
 }
