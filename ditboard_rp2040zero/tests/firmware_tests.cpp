@@ -14,6 +14,7 @@
 
 thread_local int testCore = 0;
 unsigned long testTime = 100000;
+unsigned long testMicrosStep = 0;
 bool testKey = true, testRing = false, mounted = true, hidReady = true, sounding = false;
 int displayTransfers = 0;
 int displayHorizontalLines = 0;
@@ -62,7 +63,11 @@ std::vector<char> timingOutput;
 template<class T> T constrain(T value, T low, T high) {
   return value < low ? low : value > high ? high : value;
 }
-unsigned long micros() { return testTime; }
+unsigned long micros() {
+  unsigned long now = testTime;
+  testTime += testMicrosStep;
+  return now;
+}
 unsigned long millis() { return testTime / 1000; }
 bool oledPowerSave = false;
 bool digitalRead(int pin) { assert(testCore == 1); return pin == 13 ? testRing : testKey; }
@@ -244,6 +249,7 @@ bool queue_try_remove(queue_t* queue, void* element) {
 void resetFixture() {
   testCore = 0;
   testTime = 100000;
+  testMicrosStep = 0;
   testKey = HIGH;
   testRing = LOW;
   mounted = hidReady = true;
@@ -2298,7 +2304,7 @@ void testCallsignPractice() {
   paddleMode = true;
   serialText.clear();
   testCore = 1;
-  finishPracticeAttempt();
+  finishPracticeAttempt(testTime);
   drainOutput();
   assert(serialText.find("COPY OK") != std::string::npos);
   assert(serialText.find("DAHS SHORT") == std::string::npos);
@@ -2338,7 +2344,7 @@ void testPracticePixel() {
   strcpy(practiceTarget, "S");
   strcpy(practiceAttempt, "S");
   pixelFlash = 1;
-  finishPracticeAttempt();
+  finishPracticeAttempt(testTime);
   assert(pixelRgb == 0x00ff00);
 
   testTime += 2 * OFFLINE_BLINK_US;
@@ -2348,6 +2354,37 @@ void testPracticePixel() {
   decode("...-.-");
   loop1();
   assert(!practiceActive(practiceSession) && pixelRgb == 255);
+}
+
+void testPracticePixelTiming() {
+  for (bool paddle : {false, true}) {
+    for (bool correct : {false, true}) {
+      resetFixture();
+      decode("-.-.-");
+      decode(".--.");
+      testRing = HIGH;
+      ringCandidate = ringStable = HIGH;
+      paddleMode = paddle;
+      inputModeLocked = true;
+      strcpy(practiceTarget, "S");
+      strcpy(practiceAttempt, correct ? "S" : "E");
+      pendingWordSpace = true;
+      referenceActive = true;
+      unsigned long start = correct ? 1000000UL : ~0UL - PRACTICE_FLASH_US / 2;
+      lastEdgeUs = start - (unsigned long)(11 * ditUs);
+      testTime = start;
+      testMicrosStep = 1;
+      loop1();
+      testMicrosStep = 0;
+      assert(practiceFinished && pixelRgb == (correct ? 0x00ff00 : 0xff0000));
+      testTime = start + PRACTICE_FLASH_US - 1;
+      loop1();
+      assert(pixelRgb == (correct ? 0x00ff00 : 0xff0000));
+      testTime++;
+      loop1();
+      assert(pixelRgb == 0xffbe8c);
+    }
+  }
 }
 
 void testPracticeDisplay() {
@@ -2421,7 +2458,7 @@ void testPracticeDisplay() {
   practiceLength = 7;
   practiceOverflow = true;
   testCore = 1;
-  finishPracticeAttempt();
+  finishPracticeAttempt(testTime);
   practiceOverflow = false;
   displayTextDraws.clear();
   serialText.clear();
@@ -2434,7 +2471,7 @@ void testPracticeDisplay() {
   strcpy(practiceAttempt, "SM");
   practiceLength = 2;
   testCore = 1;
-  finishPracticeAttempt();
+  finishPracticeAttempt(testTime);
   practiceFinished = false;
   displayTextDraws.clear();
   drainOutput();
@@ -2489,6 +2526,7 @@ int main() {
   testPracticePlayback();
   testCallsignPractice();
   testPracticePixel();
+  testPracticePixelTiming();
   testPracticeDisplay();
   testMetronomeDisplay();
   testSpeed();

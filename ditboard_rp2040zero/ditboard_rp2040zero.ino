@@ -627,7 +627,7 @@ void startPractice() {
   postPractice("SEND CALL");
 }
 
-void finishPracticeAttempt() {
+void finishPracticeAttempt(unsigned long nowUs) {
   practiceFinished = true;
   const char* feedback = "CHECK COPY";
   if (!practiceOverflow && !strcmp(practiceAttempt, practiceTarget)) {
@@ -642,7 +642,7 @@ void finishPracticeAttempt() {
     }
   }
   practiceFlash = strcmp(feedback, "CHECK COPY") ? 1 : 2;
-  practiceFlashStartUs = micros();
+  practiceFlashStartUs = nowUs;
   updatePixel(practiceFlashStartUs, true);
   postPractice(feedback);
 }
@@ -1625,7 +1625,7 @@ void processKeyUpTimeouts(unsigned long nowUs, unsigned long gapUs) {
     flushChar();
   } else if (pendingWordSpace && gapUs > 5 * ditUs) {
     if (practiceActive(practiceSession)) {
-      finishPracticeAttempt();
+      finishPracticeAttempt(nowUs);
     } else {
       postOutput(" ", false, false, true);
     }
