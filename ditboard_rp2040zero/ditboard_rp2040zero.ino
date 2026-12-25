@@ -416,7 +416,7 @@ void updatePixel(unsigned long now, bool force) {
       pixelOff();
     }
   } else if (!pixelOn || pixelBlue != blue || pixelPractice != practice ||
-             (practice && pixelFlash != practiceFlash) || (force && !blue && !practice)) {
+             (practice && pixelFlash != practiceFlash) || (force && !blue)) {
     pixelShow(blue, practice);
   }
 }
@@ -643,7 +643,7 @@ void finishPracticeAttempt() {
   }
   practiceFlash = strcmp(feedback, "CHECK COPY") ? 1 : 2;
   practiceFlashStartUs = micros();
-  updatePixel(practiceFlashStartUs, false);
+  updatePixel(practiceFlashStartUs, true);
   postPractice(feedback);
 }
 

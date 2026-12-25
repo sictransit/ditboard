@@ -2335,6 +2335,12 @@ void testPracticePixel() {
   loop1();
   assert(pixelRgb == 0xffbe8c);
 
+  strcpy(practiceTarget, "S");
+  strcpy(practiceAttempt, "S");
+  pixelFlash = 1;
+  finishPracticeAttempt();
+  assert(pixelRgb == 0x00ff00);
+
   testTime += 2 * OFFLINE_BLINK_US;
   loop1();
   assert(pixelRgb == 0xffbe8c);
