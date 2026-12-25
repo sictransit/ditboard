@@ -41,7 +41,7 @@ If you are asked to modify this project, these are the facts that matter:
 | Key input | tip = straight key or dit; ring = dah; paddle mode is detected during startup and fixed until power-off |
 | USB HID | Pico SDK USB stack; Swedish keyboard layout by default; queued press/release reports, serviced without `Keyboard.write()` delays |
 | Alternate input | `<CMD>` then `C` toggles between normal text output and held Ctrl output: straight key holds left Ctrl; paddle contacts directly hold their matching Ctrl keys |
-| Keyboard safety gate | boot offline; `VVV` in one word enables HID, `<SK>` disables it; offline LED is blue, 1 second on / 1 second off |
+| Keyboard safety gate | boot offline; `VVV` in one word enables HID, `<SK>` disables it; outside practice, the offline LED blinks blue, 1 second on / 1 second off |
 | Not implemented | Wi-Fi/Bluetooth |
 
 Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
@@ -94,9 +94,10 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
   The help target is configured, not a detected board revision; its legend follows `MORSE` table order:
   letters, digits, punctuation, then prosigns and controls.
 
-  The RGB LED stays steady blue while waiting for and decoding the selector, even offline. An accepted command
-  sounds Morse `R` (`.-.`) at 1.5 times the current keying speed. An unknown selector shows `<?>` locally,
-  sounds `?` (`..--..`) and sends no USB key. Starting to key again interrupts either confirmation.
+  Outside practice, the RGB LED stays steady blue while waiting for and decoding the selector, even offline.
+  An accepted command sounds Morse `R` (`.-.`) at 1.5 times the current keying speed. An unknown selector
+  shows `<?>` locally, sounds `?` (`..--..`) and sends no USB key. Starting to key again interrupts either
+  confirmation.
 
   The selector must start within five estimated dits of `<CMD>`'s final key release. A timeout is silent
   and sends no word space or USB key; the next character is decoded normally. Switching offline/online
@@ -111,8 +112,8 @@ At boot and when `<SK>` takes the keyboard offline, the OLED shows DitBoard, the
 attribution, the `VVV`/`<SK>` controls, and the practice command. Entering idle clears the displayed text and trace history;
 the next decoded output switches to the normal layout below with fresh text and keying history.
 
-After one minute with nothing to show, the OLED blanks itself to prevent burn-in and wakes automatically the next time
-anything is drawn.
+After one minute without a display update, the OLED blanks itself to prevent burn-in and wakes automatically
+the next time anything is drawn.
 
 The status row begins with `OFF` while offline and `CW` while online. WPM and Q remain local feedback in both modes.
 
@@ -489,19 +490,19 @@ between.
 
 ### 9.5 The RGB LED
 
-Offline, the LED blinks **blue for one second, then off for one second**, independent of keying, quality and
-reference timeouts. It does not show quality colours until `VVV` activates the keyboard. `<SK>` immediately
-restarts the offline blink with blue on.
+Offline outside practice, the LED blinks **blue for one second, then off for one second**, independent of
+keying, quality and reference timeouts. It does not show quality colours until `VVV` activates the keyboard.
+`<SK>` immediately restarts the offline blink with blue on.
 
-During callsign practice, the LED stays **off** except when an attempt finishes: it flashes **green** for
+During callsign practice, the LED stays off except when an attempt finishes: it flashes **green** for
 0.6 s if the copy matches the target (including the average-dah timing warnings) or **red** for `CHECK COPY`,
-then turns off; starting a new attempt cancels the flash. Practice takes precedence over the offline blink
-and the command-selector colour.
+then turns off; decoding the first character of a new attempt, `<BT>`, or `?` cancels the flash. Practice
+takes precedence over the offline blink and the command-selector colour.
 
 Online, while the reference is running, the LED is lit while the wave is "negative" (the key should be down)
 and dark while it is "positive": a blink at the dit rate, locked to your own keying. Its colour is the quality
 colour. Ten dits after the last key-up the reference stops and quality resets; the LED then stays off online,
-but continues its independent blue blink offline.
+but continues its independent blue blink offline outside practice.
 
 NeoPixel output runs on core 1. The installed library uses RP2040 PIO and briefly masks that core's
 interrupts while feeding it; `show()` can also wait for the LED's latch interval. Calls are avoided unless
