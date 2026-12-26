@@ -58,7 +58,7 @@ const int DIT_TRAIN_PIN = 11; // GP11: dit-train reference (HIGH = key should be
 const uint16_t TONE_HZ = 600;                 // sidetone frequency
 const unsigned long DEBOUNCE_US = 3000;       // lockout after an accepted edge (see loop1())
 const uint8_t* const KEYBOARD_LAYOUT = KeyboardLayout_sv_SE; // match the host; use KeyboardLayout_en_US for US
-const char* const FIRMWARE_VERSION = "1.0.3";
+const char* const FIRMWARE_VERSION = "1.1.0";
 
 Adafruit_NeoPixel pixel(1, PIXEL_PIN, NEO_RGB + NEO_KHZ800);
 
@@ -311,10 +311,19 @@ void pixelOff() {
 // Brightness is capped in setup1() with setBrightness(40).
 bool pixelBlue = false;
 bool pixelPractice = false;
+// Practice result flash: 0 = none, 1 = green (success), 2 = red (failure).
+const unsigned long PRACTICE_FLASH_US = 600000;
+int practiceFlash = 0;
+int pixelFlash = 0;
+unsigned long practiceFlashStartUs = 0;
 
 void pixelShow(bool blue, bool practice) {
   if (practice) {
-    pixel.setPixelColor(0, pixel.Color(255, 0, 255));
+    if (practiceFlash == 1) {
+      pixel.setPixelColor(0, pixel.Color(0, 255, 0));
+    } else {
+      pixel.setPixelColor(0, pixel.Color(255, 0, 0));
+    }
   } else if (!blue) {
     float t = qualityT(phaseError);
     pixel.setPixelColor(0, pixel.Color((uint8_t)(255 * t), (uint8_t)(255 * (1 - t)), 0));
@@ -325,6 +334,7 @@ void pixelShow(bool blue, bool practice) {
   pixelOn = true;
   pixelBlue = blue;
   pixelPractice = practice;
+  pixelFlash = practice ? practiceFlash : 0;
 }
 
 bool referenceWaveActive = false, referenceWaveHigh = false;
@@ -380,8 +390,11 @@ void updatePixel(unsigned long now, bool force) {
   bool practice = practiceActive(practiceSession);
   bool blue = !practice && (awaitingCommandSelector || !keyboardOnline(keyboardEpoch));
   bool on;
+  if (practice && practiceFlash && now - practiceFlashStartUs >= PRACTICE_FLASH_US) {
+    practiceFlash = 0;
+  }
   if (practice) {
-    on = true;
+    on = practiceFlash != 0;
   } else if (keyboardOnline(keyboardEpoch)) {
     on = referenceWaveHigh;
   } else {
@@ -395,13 +408,13 @@ void updatePixel(unsigned long now, bool force) {
     }
     on = offlineBlueOn;
   }
-  on = on || awaitingCommandSelector;
+  on = on || (!practice && awaitingCommandSelector);
   if (!on) {
     if (pixelOn) {
       pixelOff();
     }
   } else if (!pixelOn || pixelBlue != blue || pixelPractice != practice ||
-             (force && !blue && !practice)) {
+             (practice && pixelFlash != practiceFlash) || (force && !blue)) {
     pixelShow(blue, practice);
   }
 }
@@ -488,6 +501,7 @@ bool postOutput(const char* text, bool command, bool trace, bool usb) {
 }
 
 void resetPracticeAttempt() {
+  practiceFlash = 0;
   practiceAttempt[0] = 0;
   practiceLength = 0;
   practiceOverflow = practiceFinished = false;
@@ -611,7 +625,7 @@ void startPractice() {
   postPractice("SEND CALL");
 }
 
-void finishPracticeAttempt() {
+void finishPracticeAttempt(unsigned long nowUs) {
   practiceFinished = true;
   const char* feedback = "CHECK COPY";
   if (!practiceOverflow && !strcmp(practiceAttempt, practiceTarget)) {
@@ -625,6 +639,9 @@ void finishPracticeAttempt() {
       }
     }
   }
+  practiceFlash = strcmp(feedback, "CHECK COPY") ? 1 : 2;
+  practiceFlashStartUs = nowUs;
+  updatePixel(practiceFlashStartUs, true);
   postPractice(feedback);
 }
 
@@ -683,8 +700,22 @@ char lines[ROWS][COLS + 1];        // text shown on the OLED (+1 for the termina
 int curLine = 0, col = 0;          // cursor: current text row and column
 uint8_t dirty = 0;                 // bit n set = page n needs sending
 
+// Blank the OLED after a minute without anything to show to prevent burn-in.
+const unsigned long DISPLAY_BLANK_MS = 60UL * 1000UL;
+unsigned long lastDisplayActivityMs = 0;
+bool displayBlanked = false;
+
+void wakeDisplay() {
+  lastDisplayActivityMs = millis();
+  if (displayBlanked) {
+    u8g2.setPowerSave(0);
+    displayBlanked = false;
+  }
+}
+
 // Mark every 8-pixel page that touches pixel rows y0..y1 as dirty.
 void markPages(int y0, int y1) {
+  wakeDisplay();                   // anything drawn wakes a blanked display
   for (int p = y0 / 8; p <= y1 / 8 && p < 8; p++) {
     dirty |= (1 << p);
   }
@@ -767,7 +798,7 @@ void drawIdle() {
 
 void drawPractice(const char* target, const char* attempt, const char* feedback,
                   bool finished, bool overflow) {
-  const int slotWidth = 17, smallX = 10, smallY = 10;
+  const int slotWidth = 17, attemptY = 22;
   int targetLength = strlen(target), attemptLength = strlen(attempt);
   idleScreen = false;
   u8g2.clearBuffer();
@@ -776,28 +807,32 @@ void drawPractice(const char* target, const char* attempt, const char* feedback,
     char text[] = {target[i], 0};
     u8g2.drawStr(i * slotWidth, 0, text);
   }
-  u8g2.setFont(u8g2_font_6x10_tf);
+  // The attempt uses the same font and slots, directly below the target character.
   for (int i = 0; i < attemptLength || (finished && i < targetLength); i++) {
-    int x = i < 6 ? i * slotWidth + smallX : 6 * slotWidth;
+    int x = i < 6 ? i * slotWidth : 6 * slotWidth;
     bool missing = i >= attemptLength;
     bool mismatch = missing || i >= targetLength || attempt[i] != target[i];
     char text[] = {missing ? '-' : attempt[i], 0};
     if (mismatch) {
-      u8g2.drawBox(x, smallY, 6, 10);
+      int boxX = x > 1 ? x - 2 : 0;
+      u8g2.drawBox(boxX, attemptY, x + 12 - boxX, 20);
       u8g2.setDrawColor(0);
     }
-    u8g2.drawStr(x, smallY, text);
+    u8g2.drawStr(x, attemptY, text);
     u8g2.setDrawColor(1);
   }
   if (overflow) {
-    u8g2.drawStr(110, smallY, "+");
+    u8g2.drawStr(118, attemptY, "+");
   }
+  u8g2.setFont(u8g2_font_6x10_tf);
+  // The prompts "SEND CALL" and "SENDING" are implied by the target and attempt rows.
   if (overflow && !strcmp(feedback, "CHECK COPY")) {
-    u8g2.drawStr(0, 30, "TOO LONG");
-  } else if (strcmp(feedback, "CHECK COPY")) {
-    u8g2.drawStr(0, 30, feedback);
+    u8g2.drawStr(0, 44, "TOO LONG");
+  } else if (strcmp(feedback, "CHECK COPY") && strcmp(feedback, "SEND CALL") &&
+             strcmp(feedback, "SENDING")) {
+    u8g2.drawStr(0, 44, feedback);
   }
-  u8g2.drawStr(0, 50, "? <BT> <SK>");
+  u8g2.drawStr(0, 54, "? <BT> <SK>");
   u8g2.setFont(DISPLAY_FONT);
   markPages(0, 63);
 }
@@ -1418,6 +1453,10 @@ void loop() {
   }
   reportDroppedOutput();
   OutputEvent event;
+  if (!displayBlanked && millis() - lastDisplayActivityMs >= DISPLAY_BLANK_MS) {
+    u8g2.setPowerSave(1);
+    displayBlanked = true;
+  }
   if (queue_try_remove(&outputQueue, &event)) {
     if (event.practice) {
       if (event.practiceSession == practiceState.load(std::memory_order_acquire) &&
@@ -1584,7 +1623,7 @@ void processKeyUpTimeouts(unsigned long nowUs, unsigned long gapUs) {
     flushChar();
   } else if (pendingWordSpace && gapUs > 5 * ditUs) {
     if (practiceActive(practiceSession)) {
-      finishPracticeAttempt();
+      finishPracticeAttempt(nowUs);
     } else {
       postOutput(" ", false, false, true);
     }

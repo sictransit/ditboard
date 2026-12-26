@@ -14,6 +14,7 @@
 
 thread_local int testCore = 0;
 unsigned long testTime = 100000;
+unsigned long testMicrosStep = 0;
 bool testKey = true, testRing = false, mounted = true, hidReady = true, sounding = false;
 int displayTransfers = 0;
 int displayHorizontalLines = 0;
@@ -62,7 +63,13 @@ std::vector<char> timingOutput;
 template<class T> T constrain(T value, T low, T high) {
   return value < low ? low : value > high ? high : value;
 }
-unsigned long micros() { return testTime; }
+unsigned long micros() {
+  unsigned long now = testTime;
+  testTime += testMicrosStep;
+  return now;
+}
+unsigned long millis() { return testTime / 1000; }
+bool oledPowerSave = false;
 bool digitalRead(int pin) { assert(testCore == 1); return pin == 13 ? testRing : testKey; }
 void pinMode(int, int) { assert(testCore == 1); }
 void digitalWrite(int pin, int value) {
@@ -156,6 +163,7 @@ struct U8G2_SH1106_128X64_NONAME_F_HW_I2C {
       pixel(x, y + dy);
     }
   }
+  void setPowerSave(int on) { assert(testCore == 0); oledPowerSave = on; }
   void updateDisplayArea(int, int, int, int) { assert(testCore == 0); displayTransfers++; }
   uint8_t* getBufferPtr() { assert(testCore == 0); return buffer; }
 };
@@ -241,6 +249,7 @@ bool queue_try_remove(queue_t* queue, void* element) {
 void resetFixture() {
   testCore = 0;
   testTime = 100000;
+  testMicrosStep = 0;
   testKey = HIGH;
   testRing = LOW;
   mounted = hidReady = true;
@@ -566,6 +575,24 @@ void testParisSpeedAcquisition() {
   drawStatus();
   assert(displayText.back().first == 0);
   assert(displayText.back().second.find("OFF 13WPM") == 0);
+}
+
+void testDisplayBlanking() {
+  resetOnlineFixture();
+  testCore = 0;
+  markPages(0, 7);
+  loop();
+  assert(!oledPowerSave && !displayBlanked);
+  testTime += (DISPLAY_BLANK_MS - 1) * 1000;
+  loop();
+  assert(!oledPowerSave);
+  testTime += 2000;
+  loop();
+  assert(oledPowerSave && displayBlanked);
+  loop();
+  assert(oledPowerSave);
+  markPages(0, 0);
+  assert(!oledPowerSave && !displayBlanked);
 }
 
 void testCoreIsolationAndSnapshots() {
@@ -2191,6 +2218,11 @@ void testCallsignPractice() {
   drainOutput();
   assert(practiceFinished && std::string(practiceAttempt) == "S1A");
   assert(serialText.find("DAHS SHORT") != std::string::npos);
+  assert(pixelRgb == 0x00ff00);
+  testCore = 1;
+  testTime += PRACTICE_FLASH_US + 1;
+  loop1();
+  assert(pixelRgb == 0 && !pixelOn);
   assert(reports.empty());
 
   practiceCharacter("...", 240000);
@@ -2221,6 +2253,7 @@ void testCallsignPractice() {
   drainOutput();
   assert(!(keyboardEpoch & 1) && std::string(practiceAttempt) == "VVV");
   assert(serialText.find("CHECK COPY") != std::string::npos && reports.empty());
+  assert(pixelRgb == 0xff0000);
 
   decode("........");
   testTime += (unsigned long)(6 * ditUs);
@@ -2236,7 +2269,7 @@ void testCallsignPractice() {
   assert(std::string(practiceTarget) != "S1A" && serialText.find("SEND CALL") != std::string::npos);
   assert(!pendingWordSpace && reports.empty());
   assert(std::find(displayText.begin(), displayText.end(),
-                   std::make_pair(50, std::string("? <BT> <SK>"))) != displayText.end());
+                   std::make_pair(54, std::string("? <BT> <SK>"))) != displayText.end());
 
   strcpy(practiceTarget, "S1A");
   decode("...");
@@ -2270,7 +2303,8 @@ void testCallsignPractice() {
   practiceDahSum = 384000;
   paddleMode = true;
   serialText.clear();
-  finishPracticeAttempt();
+  testCore = 1;
+  finishPracticeAttempt(testTime);
   drainOutput();
   assert(serialText.find("COPY OK") != std::string::npos);
   assert(serialText.find("DAHS SHORT") == std::string::npos);
@@ -2301,19 +2335,79 @@ void testCallsignPractice() {
 
 void testPracticePixel() {
   resetFixture();
+  updatePixel(testTime, true);
+  assert(pixelRgb == 255 && pixelOn);
   decode("-.-.-");
   decode(".--.");
   assert(practiceActive(practiceSession));
   loop1();
-  assert(pixelRgb == 0xff00ff);
+  assert(pixelRgb == 0 && !pixelOn);
 
   testTime += 2 * OFFLINE_BLINK_US;
   loop1();
-  assert(pixelRgb == 0xff00ff);
+  assert(pixelRgb == 0 && !pixelOn);
+
+  lastEdgeUs = testTime;
+  decode("-.-.-");
+  assert(awaitingCommandSelector);
+  loop1();
+  assert(pixelRgb == 0 && !pixelOn);
+  decode("...");
+  loop1();
+  assert(pixelRgb == 0 && !pixelOn);
+
+  strcpy(practiceTarget, "S");
+  strcpy(practiceAttempt, "S");
+  pixelFlash = 1;
+  finishPracticeAttempt(testTime);
+  assert(pixelRgb == 0x00ff00);
+
+  testTime += PRACTICE_FLASH_US;
+  loop1();
+  assert(pixelRgb == 0 && !pixelOn);
+
+  strcpy(practiceAttempt, "E");
+  finishPracticeAttempt(testTime);
+  assert(pixelRgb == 0xff0000);
+  lastEdgeUs = testTime;
+  decode(".");
+  loop1();
+  assert(pixelRgb == 0 && !pixelOn);
 
   decode("...-.-");
   loop1();
   assert(!practiceActive(practiceSession) && pixelRgb == 255);
+}
+
+void testPracticePixelTiming() {
+  for (bool paddle : {false, true}) {
+    for (bool correct : {false, true}) {
+      resetFixture();
+      decode("-.-.-");
+      decode(".--.");
+      testRing = HIGH;
+      ringCandidate = ringStable = HIGH;
+      paddleMode = paddle;
+      inputModeLocked = true;
+      strcpy(practiceTarget, "S");
+      strcpy(practiceAttempt, correct ? "S" : "E");
+      pendingWordSpace = true;
+      referenceActive = true;
+      unsigned long start = correct ? 1000000UL : ~0UL - PRACTICE_FLASH_US / 2;
+      lastEdgeUs = start - (unsigned long)(11 * ditUs);
+      testTime = start;
+      testMicrosStep = 1;
+      loop1();
+      testMicrosStep = 0;
+      assert(practiceFinished && pixelRgb == (correct ? 0x00ff00 : 0xff0000));
+      testTime = start + PRACTICE_FLASH_US - 1;
+      loop1();
+      assert(pixelRgb == (correct ? 0x00ff00 : 0xff0000));
+      testTime++;
+      loop1();
+      assert(pixelRgb == 0 && !pixelOn);
+    }
+  }
 }
 
 void testPracticeDisplay() {
@@ -2339,38 +2433,43 @@ void testPracticeDisplay() {
   drawPractice("SM5ABC", "SX", "SENDING", false, false);
   assert(hasDraw(0, 0, u8g2_font_10x20_tf, 1, "S"));
   assert(hasDraw(85, 0, u8g2_font_10x20_tf, 1, "C"));
-  assert(hasDraw(10, 10, u8g2_font_6x10_tf, 1, "S"));
-  assert(hasDraw(27, 10, u8g2_font_6x10_tf, 0, "X"));
-  assert(!hasDraw(44, 10, u8g2_font_6x10_tf, 0, "-"));
-  assert(hasDraw(0, 30, u8g2_font_6x10_tf, 1, "SENDING"));
-  assert(hasDraw(0, 50, u8g2_font_6x10_tf, 1, "? <BT> <SK>"));
+  assert(hasDraw(0, 22, u8g2_font_10x20_tf, 1, "S"));
+  assert(hasDraw(17, 22, u8g2_font_10x20_tf, 0, "X"));
+  assert(!hasDraw(34, 22, u8g2_font_10x20_tf, 0, "-"));
+  assert(!hasDraw(0, 44, u8g2_font_6x10_tf, 1, "SENDING"));
+  assert(hasDraw(0, 54, u8g2_font_6x10_tf, 1, "? <BT> <SK>"));
   assert(u8g2.font == u8g2_font_7x13_tf && u8g2.color == 1 && dirty == 0xff);
   checkBounds();
 
   displayTextDraws.clear();
+  drawPractice("SM5ABC", "SX", "SEND CALL", false, false);
+  assert(!hasDraw(0, 44, u8g2_font_6x10_tf, 1, "SEND CALL"));
+
+  displayTextDraws.clear();
   drawPractice("SM5ABC", "SX", "CHECK COPY", true, false);
-  assert(hasDraw(44, 10, u8g2_font_6x10_tf, 0, "-"));
-  assert(hasDraw(95, 10, u8g2_font_6x10_tf, 0, "-"));
-  assert(!hasDraw(0, 30, u8g2_font_6x10_tf, 1, "CHECK COPY"));
+  assert(hasDraw(34, 22, u8g2_font_10x20_tf, 0, "-"));
+  assert(hasDraw(85, 22, u8g2_font_10x20_tf, 0, "-"));
+  assert(!hasDraw(0, 44, u8g2_font_6x10_tf, 1, "CHECK COPY"));
   checkBounds();
 
   displayTextDraws.clear();
   drawPractice("K1ABC", "K1ABC?X", "CHECK COPY", true, true);
-  assert(hasDraw(95, 10, u8g2_font_6x10_tf, 0, "?"));
-  assert(hasDraw(102, 10, u8g2_font_6x10_tf, 0, "X"));
-  assert(hasDraw(110, 10, u8g2_font_6x10_tf, 1, "+"));
-  assert(hasDraw(0, 30, u8g2_font_6x10_tf, 1, "TOO LONG"));
+  assert(hasDraw(68, 22, u8g2_font_10x20_tf, 1, "C"));
+  assert(hasDraw(85, 22, u8g2_font_10x20_tf, 0, "?"));
+  assert(hasDraw(102, 22, u8g2_font_10x20_tf, 0, "X"));
+  assert(hasDraw(118, 22, u8g2_font_10x20_tf, 1, "+"));
+  assert(hasDraw(0, 44, u8g2_font_6x10_tf, 1, "TOO LONG"));
   checkBounds();
 
   displayTextDraws.clear();
   drawPractice("SM5ABC", "SM5ABC", "AVG DAHS SHORT", true, false);
-  assert(hasDraw(95, 10, u8g2_font_6x10_tf, 1, "C"));
-  assert(hasDraw(0, 30, u8g2_font_6x10_tf, 1, "AVG DAHS SHORT"));
+  assert(hasDraw(85, 22, u8g2_font_10x20_tf, 1, "C"));
+  assert(hasDraw(0, 44, u8g2_font_6x10_tf, 1, "AVG DAHS SHORT"));
   checkBounds();
 
   displayTextDraws.clear();
   drawPractice("SM5ABC", "S?5ABC", "CHECK COPY", true, false);
-  assert(hasDraw(27, 10, u8g2_font_6x10_tf, 0, "?"));
+  assert(hasDraw(17, 22, u8g2_font_10x20_tf, 0, "?"));
   checkBounds();
 
   resetFixture();
@@ -2382,24 +2481,24 @@ void testPracticeDisplay() {
   practiceLength = 7;
   practiceOverflow = true;
   testCore = 1;
-  finishPracticeAttempt();
+  finishPracticeAttempt(testTime);
   practiceOverflow = false;
   displayTextDraws.clear();
   serialText.clear();
   drainOutput();
-  assert(hasDraw(110, 10, u8g2_font_6x10_tf, 1, "+"));
-  assert(hasDraw(0, 30, u8g2_font_6x10_tf, 1, "TOO LONG"));
+  assert(hasDraw(118, 22, u8g2_font_10x20_tf, 1, "+"));
+  assert(hasDraw(0, 44, u8g2_font_6x10_tf, 1, "TOO LONG"));
   assert(serialText.find("CHECK COPY") != std::string::npos);
   checkBounds();
 
   strcpy(practiceAttempt, "SM");
   practiceLength = 2;
   testCore = 1;
-  finishPracticeAttempt();
+  finishPracticeAttempt(testTime);
   practiceFinished = false;
   displayTextDraws.clear();
   drainOutput();
-  assert(hasDraw(44, 10, u8g2_font_6x10_tf, 0, "-"));
+  assert(hasDraw(34, 22, u8g2_font_10x20_tf, 0, "-"));
 }
 
 int main() {
@@ -2450,6 +2549,7 @@ int main() {
   testPracticePlayback();
   testCallsignPractice();
   testPracticePixel();
+  testPracticePixelTiming();
   testPracticeDisplay();
   testMetronomeDisplay();
   testSpeed();
@@ -2464,6 +2564,7 @@ int main() {
   testOfflineBlink();
   testOfflineBacklog();
   testOfflineIdleScreen();
+  testDisplayBlanking();
   testCtrlMode();
   testPaddleSpeedCommands();  testPaddles();
   std::cout << "PASS: speed confidence/outliers/random tapping/3-48 WPM changes, "

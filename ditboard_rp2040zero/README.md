@@ -41,7 +41,7 @@ If you are asked to modify this project, these are the facts that matter:
 | Key input | tip = straight key or dit; ring = dah; paddle mode is detected during startup and fixed until power-off |
 | USB HID | Pico SDK USB stack; Swedish keyboard layout by default; queued press/release reports, serviced without `Keyboard.write()` delays |
 | Alternate input | `<CMD>` then `C` toggles between normal text output and held Ctrl output: straight key holds left Ctrl; paddle contacts directly hold their matching Ctrl keys |
-| Keyboard safety gate | boot offline; `VVV` in one word enables HID, `<SK>` disables it; offline LED is blue, 1 second on / 1 second off |
+| Keyboard safety gate | boot offline; `VVV` in one word enables HID, `<SK>` disables it; outside practice, the offline LED blinks blue, 1 second on / 1 second off |
 | Not implemented | Wi-Fi/Bluetooth |
 
 Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
@@ -94,9 +94,10 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
   The help target is configured, not a detected board revision; its legend follows `MORSE` table order:
   letters, digits, punctuation, then prosigns and controls.
 
-  The RGB LED stays steady blue while waiting for and decoding the selector, even offline. An accepted command
-  sounds Morse `R` (`.-.`) at 1.5 times the current keying speed. An unknown selector shows `<?>` locally,
-  sounds `?` (`..--..`) and sends no USB key. Starting to key again interrupts either confirmation.
+  Outside practice, the RGB LED stays steady blue while waiting for and decoding the selector, even offline.
+  An accepted command sounds Morse `R` (`.-.`) at 1.5 times the current keying speed. An unknown selector
+  shows `<?>` locally, sounds `?` (`..--..`) and sends no USB key. Starting to key again interrupts either
+  confirmation.
 
   The selector must start within five estimated dits of `<CMD>`'s final key release. A timeout is silent
   and sends no word space or USB key; the next character is decoded normally. Switching offline/online
@@ -110,6 +111,9 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
 At boot and when `<SK>` takes the keyboard offline, the OLED shows DitBoard, the firmware version,
 attribution, the `VVV`/`<SK>` controls, and the practice command. Entering idle clears the displayed text and trace history;
 the next decoded output switches to the normal layout below with fresh text and keying history.
+
+After one minute without a display update, the OLED blanks itself to prevent burn-in and wakes automatically
+the next time anything is drawn.
 
 The status row begins with `OFF` while offline and `CW` while online. WPM and Q remain local feedback in both modes.
 
@@ -141,11 +145,12 @@ wave is blank before its first recorded edge and after a pause.
 
 With the keyboard **offline**, send `<CMD>` (`-.-.-`), then `P` (`.--.`) within the usual command
 window. The OLED shows a generated callsign-like target. Send it as one word and pause for more
-than five estimated dits to finish the attempt. Each decoded character appears in smaller type to
-the right of its target character. Inverted characters indicate positional mismatches or extra
+than five estimated dits to finish the attempt. Each decoded character appears in the same large type
+directly below its target character. Inverted characters indicate positional mismatches or extra
 characters; after the attempt finishes, inverted `-` marks missing characters. A `+` indicates
 more decoded characters than fit in the attempt buffer. The compact `? <BT> <SK>` reminder shows
-the available controls. The display also shows:
+the available controls. The RGB LED flashes green for a correct copy and red for `CHECK COPY` when an attempt
+finishes. The display also shows:
 
 - `TOO LONG` if the attempt exceeds the buffer;
 - `AVG DAHS SHORT` or `AVG DAHS LONG` for a correct straight-key attempt whose average dah-to-dit
@@ -485,17 +490,19 @@ between.
 
 ### 9.5 The RGB LED
 
-Offline, the LED blinks **blue for one second, then off for one second**, independent of keying, quality and
-reference timeouts. It does not show quality colours until `VVV` activates the keyboard. `<SK>` immediately
-restarts the offline blink with blue on.
+Offline outside practice, the LED blinks **blue for one second, then off for one second**, independent of
+keying, quality and reference timeouts. It does not show quality colours until `VVV` activates the keyboard.
+`<SK>` immediately restarts the offline blink with blue on.
 
-During callsign practice, the LED stays **magenta** to distinguish the active exercise from offline idle.
-This indicator takes precedence over the offline blink and the command-selector colour.
+During callsign practice, the LED stays off except when an attempt finishes: it flashes **green** for
+0.6 s if the copy matches the target (including the average-dah timing warnings) or **red** for `CHECK COPY`,
+then turns off; decoding the first character of a new attempt, `<BT>`, or `?` cancels the flash. Practice
+takes precedence over the offline blink and the command-selector colour.
 
 Online, while the reference is running, the LED is lit while the wave is "negative" (the key should be down)
 and dark while it is "positive": a blink at the dit rate, locked to your own keying. Its colour is the quality
 colour. Ten dits after the last key-up the reference stops and quality resets; the LED then stays off online,
-but continues its independent blue blink offline.
+but continues its independent blue blink offline outside practice.
 
 NeoPixel output runs on core 1. The installed library uses RP2040 PIO and briefly masks that core's
 interrupts while feeding it; `show()` can also wait for the LED's latch interval. Calls are avoided unless
@@ -516,6 +523,9 @@ The display is driven in **full-buffer** mode, but sent in pieces:
 - `serviceDisplay()` sends the lowest dirty page (128 bytes, roughly 3 ms at 400 kHz) and is called **once per
   core 0 loop pass**, even while the key is down. Core 1 continues polling independently.
 - The text area (pages 0..4) and the trace (pages 5..7) never share a page.
+- To prevent OLED burn-in, the display is powered off (`setPowerSave(1)`) after `DISPLAY_BLANK_MS` (1 minute) with
+  nothing drawn. Every draw marks pages dirty through `markPages()`, which wakes it, so blanking never changes
+  behaviour or hides new output.
 
 Trace rendering (`renderTrace`) walks the 128 pixel columns left to right. Each column maps to a time (6 px per
 dit, window ending when the character was flushed). The reference wave advances the stored segment that
@@ -545,6 +555,7 @@ live-reference speed update between edges.
 | thresholds in code | 2 / 2.5 / 5 dits | dit-dah, end of character, end of word |
 | `PX_PER_DIT` | 6 | trace time scale |
 | `ROWS`, `TRACE_Y`, `KEY_Y/H`, `REF_Y/H` | 2, 40, 41/11, 55/8 | display geometry (keep `TRACE_Y` a multiple of 8) |
+| `DISPLAY_BLANK_MS` | 60000 | OLED is powered off after this long with nothing drawn; any draw wakes it |
 | `setBrightness` | 40 | RGB LED brightness (0-255) |
 | `KEY_DOWN_PIN` | 12 | accepted key-down scope output; `-1` disables it |
 | `DIT_TRAIN_PIN` | 11 | dit-train reference scope output; `-1` disables it |
@@ -594,7 +605,7 @@ live-reference speed update between edges.
 | No USB keyboard output | key VVV in one word to go online; select Pico SDK USB stack, use a data cable, focus a text editor |
 | LED keeps blinking blue after VVV | check Serial/OLED shows three Vs, with no intervening character or word gap |
 | Wrong punctuation over USB | match the host layout to `KEYBOARD_LAYOUT` in the sketch |
-| Display blank or garbled | SDA/SCL wires, SH1106 vs SSD1306 constructor, that `Wire.setSDA/SCL` run before `u8g2.begin()` |
+| Display blank or garbled | if idle for a minute, it is only blanked and wakes on the next output; otherwise SDA/SCL wires, SH1106 vs SSD1306 constructor, that `Wire.setSDA/SCL` run before `u8g2.begin()` |
 | Display shifted by two pixels | wrong controller type (SSD1306 module) |
 | Stray `E` / `I` characters | raise `DEBOUNCE_US` to ~5000 |
 | No sidetone | transistor pinout, buzzer polarity and diode direction, 5 V wire, R3/R2 values |
