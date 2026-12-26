@@ -110,7 +110,8 @@ float practiceDitSum = 0, practiceDahSum = 0;
 int practiceDitCount = 0, practiceDahCount = 0;
 float symbolDitSum = 0, symbolDahSum = 0;
 int symbolDitCount = 0, symbolDahCount = 0;
-int practicePlaybackPhase = 0; // 0 = idle, 1 = tone, 2 = gap
+int practicePlaybackPhase = 0; // 0 = idle, 1 = tone, 2 = gap, 3 = initial delay
+bool practicePlaybackWholeTarget = false;
 unsigned long practicePlaybackStartUs = 0, practicePlaybackDitUs = 0;
 int practicePlaybackChar = 0, practicePlaybackElement = 0;
 const char* practicePlaybackPattern = nullptr;
@@ -546,22 +547,28 @@ void stopPracticePlayback() {
   practicePlaybackPattern = nullptr;
 }
 
-void startPracticePlayback() {
+void startPracticePlayback(bool wholeTarget, char correctedChar) {
   stopPracticePlayback();
   resetPracticeAttempt();
   postPractice("LISTENING");
+  practicePlaybackWholeTarget = wholeTarget;
   practicePlaybackChar = practicePlaybackElement = 0;
-  practicePlaybackPattern = practicePatternFor(practiceTarget[0]);
+  practicePlaybackPattern = practicePatternFor(wholeTarget ? practiceTarget[0] : correctedChar);
   if (!practicePlaybackPattern) {
     postPractice("PLAYBACK ERROR");
     return;
+  }
+  if (commandAckPhase == 1) {
+    noTone(BUZZER);
   }
   commandAckPhase = 0;
   commandAckPattern = nullptr;
   practicePlaybackDitUs = (unsigned long)ditUs;
   practicePlaybackStartUs = micros();
-  practicePlaybackPhase = 1;
-  tone(BUZZER, TONE_HZ);
+  practicePlaybackPhase = wholeTarget ? 3 : 1;
+  if (!wholeTarget) {
+    tone(BUZZER, TONE_HZ);
+  }
 }
 
 void servicePracticePlayback(unsigned long nowUs) {
@@ -569,7 +576,9 @@ void servicePracticePlayback(unsigned long nowUs) {
     return;
   }
   unsigned long duration = practicePlaybackDitUs;
-  if (practicePlaybackPhase == 1 && practicePlaybackPattern[practicePlaybackElement] == '-') {
+  if (practicePlaybackPhase == 3) {
+    duration *= 7;
+  } else if (practicePlaybackPhase == 1 && practicePlaybackPattern[practicePlaybackElement] == '-') {
     duration *= 3;
   } else if (practicePlaybackPhase == 2 && practicePlaybackElement == 0) {
     duration *= 3;
@@ -578,7 +587,7 @@ void servicePracticePlayback(unsigned long nowUs) {
     return;
   }
   practicePlaybackStartUs = nowUs;
-  if (practicePlaybackPhase == 2) {
+  if (practicePlaybackPhase == 2 || practicePlaybackPhase == 3) {
     practicePlaybackPhase = 1;
     tone(BUZZER, TONE_HZ);
     return;
@@ -587,7 +596,7 @@ void servicePracticePlayback(unsigned long nowUs) {
   practicePlaybackElement++;
   if (!practicePlaybackPattern[practicePlaybackElement]) {
     practicePlaybackChar++;
-    if (!practiceTarget[practicePlaybackChar]) {
+    if (!practicePlaybackWholeTarget || !practiceTarget[practicePlaybackChar]) {
       practicePlaybackPhase = 0;
       practicePlaybackPattern = nullptr;
       postPractice("SEND CALL");
@@ -645,15 +654,20 @@ void finishPracticeAttempt(unsigned long nowUs) {
   postPractice(feedback);
 }
 
-void addPracticeSymbol(const char* text) {
+bool addPracticeSymbol(const char* text) {
   if (practiceFinished) {
     resetPracticeAttempt();
   }
+  bool alphanumeric = text[0] && !text[1] &&
+                      ((text[0] >= 'A' && text[0] <= 'Z') ||
+                       (text[0] >= '0' && text[0] <= '9'));
+  char decoded = alphanumeric ? text[0] : '?';
+  if (practiceLength < (int)strlen(practiceTarget) && decoded != practiceTarget[practiceLength]) {
+    startPracticePlayback(false, practiceTarget[practiceLength]);
+    return true;
+  }
   if (practiceLength < (int)sizeof practiceAttempt - 1) {
-    bool alphanumeric = text[0] && !text[1] &&
-                        ((text[0] >= 'A' && text[0] <= 'Z') ||
-                         (text[0] >= '0' && text[0] <= '9'));
-    practiceAttempt[practiceLength++] = alphanumeric ? text[0] : '?';
+    practiceAttempt[practiceLength++] = decoded;
     practiceAttempt[practiceLength] = 0;
   } else {
     practiceOverflow = true;
@@ -663,6 +677,7 @@ void addPracticeSymbol(const char* text) {
   practiceDitCount += symbolDitCount;
   practiceDahCount += symbolDahCount;
   postPractice(practiceOverflow ? "TOO LONG" : "SENDING");
+  return false;
 }
 
 // The nearest matching-polarity transition is the previous edge when the wave
@@ -1332,10 +1347,10 @@ void publishDecodedSymbol(const char* text, bool printable, bool recognized) {
       }
     } else if (practiceActive(practiceSession)) {
       if (recognized && !strcmp(text, "?")) {
-        startPracticePlayback();
+        startPracticePlayback(true, '\0');
         special = true;
       } else {
-        addPracticeSymbol(text);
+        special = addPracticeSymbol(text);
       }
     } else {
       postOutput(text, false, true, true);
