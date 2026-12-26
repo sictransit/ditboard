@@ -103,7 +103,7 @@ bool offlineBlueOn = true;
 // ---- callsign practice (core 1 only) ----
 unsigned int practiceSession = 0;
 uint32_t practiceRandom = 0;
-char practiceTarget[8], practiceAttempt[8];
+char practiceTarget[PRACTICE_CALL_CAPACITY], practiceAttempt[PRACTICE_CALL_CAPACITY];
 int practiceLength = 0;
 bool practiceOverflow = false, practiceFinished = false;
 float practiceDitSum = 0, practiceDahSum = 0;
@@ -624,13 +624,19 @@ void startPractice() {
     practiceRandom = (uint32_t)micros() | 1u;
   }
   const char* prefixes[] = {"SM", "K", "G", "DL", "VK", "JA", "F", "I", "EA", "PA",
-                            "ON", "OH", "LA", "OZ", "SP", "VE", "ZL", "PY"};
+                            "ON", "OH", "LA", "OZ", "SP", "VE", "ZL", "PY", "4X", "9A"};
   const char* prefix = prefixes[nextPracticeRandom() % (sizeof prefixes / sizeof prefixes[0])];
   int digit = nextPracticeRandom() % 10;
   char a = 'A' + nextPracticeRandom() % 26;
   char b = 'A' + nextPracticeRandom() % 26;
   char c = 'A' + nextPracticeRandom() % 26;
   snprintf(practiceTarget, sizeof practiceTarget, "%s%d%c%c%c", prefix, digit, a, b, c);
+  if (nextPracticeRandom() % 10 == 0) {
+    unsigned int suffix = nextPracticeRandom() % 3;
+    char suffixChar = suffix == 0 ? 'P' : suffix == 1 ? 'M' : '0' + nextPracticeRandom() % 10;
+    size_t length = strlen(practiceTarget);
+    snprintf(practiceTarget + length, sizeof practiceTarget - length, "/%c", suffixChar);
+  }
   resetPracticeAttempt();
   postPractice("SEND CALL");
 }
@@ -659,10 +665,10 @@ bool addPracticeSymbol(const char* text) {
   if (practiceFinished) {
     resetPracticeAttempt();
   }
-  bool alphanumeric = text[0] && !text[1] &&
-                      ((text[0] >= 'A' && text[0] <= 'Z') ||
-                       (text[0] >= '0' && text[0] <= '9'));
-  char decoded = alphanumeric ? text[0] : '?';
+  bool callsignCharacter = text[0] && !text[1] &&
+                           ((text[0] >= 'A' && text[0] <= 'Z') ||
+                            (text[0] >= '0' && text[0] <= '9') || text[0] == '/');
+  char decoded = callsignCharacter ? text[0] : '?';
   if (practiceLength < (int)strlen(practiceTarget) && decoded != practiceTarget[practiceLength]) {
     startPracticePlayback(false, practiceTarget[practiceLength]);
     return true;
@@ -814,8 +820,10 @@ void drawIdle() {
 
 void drawPractice(const char* target, const char* attempt, const char* feedback,
                   bool finished, bool overflow) {
-  const int slotWidth = 17, attemptY = 22;
+  const int attemptY = 22;
   int targetLength = strlen(target), attemptLength = strlen(attempt);
+  int slotWidth = targetLength > 6 ? 13 : 17;
+  int visibleSlots = targetLength > 6 ? 9 : 7;
   idleScreen = false;
   u8g2.clearBuffer();
   u8g2.setFont(u8g2_font_10x20_tf);
@@ -824,8 +832,8 @@ void drawPractice(const char* target, const char* attempt, const char* feedback,
     u8g2.drawStr(i * slotWidth, 0, text);
   }
   // The attempt uses the same font and slots, directly below the target character.
-  for (int i = 0; i < attemptLength || (finished && i < targetLength); i++) {
-    int x = i < 6 ? i * slotWidth : 6 * slotWidth;
+  for (int i = 0; i < visibleSlots && (i < attemptLength || (finished && i < targetLength)); i++) {
+    int x = i * slotWidth;
     bool missing = i >= attemptLength;
     bool mismatch = missing || i >= targetLength || attempt[i] != target[i];
     char text[] = {missing ? '-' : attempt[i], 0};
@@ -837,7 +845,7 @@ void drawPractice(const char* target, const char* attempt, const char* feedback,
     u8g2.drawStr(x, attemptY, text);
     u8g2.setDrawColor(1);
   }
-  if (overflow) {
+  if (overflow || attemptLength > visibleSlots) {
     u8g2.drawStr(118, attemptY, "+");
   }
   u8g2.setFont(u8g2_font_6x10_tf);

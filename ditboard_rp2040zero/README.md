@@ -147,8 +147,8 @@ With the keyboard **offline**, send `<CMD>` (`-.-.-`), then `P` (`.--.`) within 
 window. The OLED shows a generated callsign-like target. Send it as one word and pause for more
 than five estimated dits to finish the attempt. Each decoded character appears in the same large type
 directly below its target character. Inverted characters indicate extra characters; after the
-attempt finishes, inverted `-` marks missing characters. A `+` indicates
-more decoded characters than fit in the attempt buffer. The compact `? <BT> <SK>` reminder shows
+attempt finishes, inverted `-` marks missing characters. A `+` indicates additional decoded
+characters beyond the display or attempt buffer. The compact `? <BT> <SK>` reminder shows
 the available controls. The RGB LED flashes green for a correct copy and red for `CHECK COPY` when an attempt
 finishes. The display also shows:
 
@@ -180,7 +180,8 @@ practice; set paddle speed before entering. A gap over five dits ends an attempt
 one, and backspace is not an edit operation in this mode.
 
 Targets combine a prefix (`SM`, `K`, `G`, `DL`, `VK`, `JA`, `F`, `I`, `EA`, `PA`, `ON`, `OH`,
-`LA`, `OZ`, `SP`, `VE`, `ZL`, or `PY`), a digit, and three random letters. They are practice
+`LA`, `OZ`, `SP`, `VE`, `ZL`, `PY`, `4X`, or `9A`), a digit, and three random letters. About
+one in ten targets also has a `/P`, `/M`, or `/` plus a random digit suffix. They are practice
 examples, not validated or guaranteed unassigned callsigns. No callsign list, progress, or settings
 are saved. Practice snapshots use the existing bounded output queue; if it overflows, the normal
 `<OVF>`/Serial warning applies and a display update can be lost.
