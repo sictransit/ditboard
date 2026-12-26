@@ -146,9 +146,9 @@ wave is blank before its first recorded edge and after a pause.
 With the keyboard **offline**, send `<CMD>` (`-.-.-`), then `P` (`.--.`) within the usual command
 window. The OLED shows a generated callsign-like target. Send it as one word and pause for more
 than five estimated dits to finish the attempt. Each decoded character appears in the same large type
-directly below its target character. Inverted characters indicate positional mismatches or extra
-characters; after the attempt finishes, inverted `-` marks missing characters. A `+` indicates
-more decoded characters than fit in the attempt buffer. The compact `? <BT> <SK>` reminder shows
+directly below its target character. Inverted characters indicate extra characters; after the
+attempt finishes, inverted `-` marks missing characters. A `+` indicates additional decoded
+characters beyond the display or attempt buffer. The compact `? <BT> <SK>` reminder shows
 the available controls. The RGB LED flashes green for a correct copy and red for `CHECK COPY` when an attempt
 finishes. The display also shows:
 
@@ -164,16 +164,24 @@ mark lengths; it is not the phase-based Q score. It is an indication, not a diag
 marks. Paddle-generated marks are not judged. The decoder still uses the current speed estimate, so
 an unfamiliar initial speed can result in incorrect decoding.
 
-Send `?` (`..--..`) to hear the current target through the buzzer at the current keying speed.
-This clears the attempt and its timing measurements, but keeps the target. Keying again interrupts
-playback and starts a fresh attempt. Send the same target again to retry, or use `<BT>` (`-...-`) to
+If a decoded character differs from the target at that position, the buzzer immediately plays the
+correct character at the current keying speed and clears the attempt and its timing measurements.
+Start again from the beginning of the same target. An extra character after the target has no
+corresponding correction and is reported as `CHECK COPY` when the attempt finishes.
+
+Send `?` (`..--..`) to hear the current target through the buzzer at the current keying speed,
+after a pause of seven dits from when `?` is decoded. This clears the attempt and its timing
+measurements, but keeps the target. Keying again interrupts either playback and starts a fresh
+attempt. Send the same target again to retry, or use `<BT>` (`-...-`) to
 discard the attempt and generate the next target. Outside practice, `<BT>` retains its normal newline
 behavior. `<SK>` exits to the offline idle screen. USB typing stays disabled throughout practice and
 `VVV` is treated as an attempt, not an activation sequence. Other commands are unavailable during
 practice; set paddle speed before entering. A gap over five dits ends an attempt, including a partial
 one, and backspace is not an edit operation in this mode.
 
-Targets combine a small selection of prefixes, a digit, and three random letters. They are practice
+Targets combine a prefix (`SM`, `K`, `G`, `DL`, `VK`, `JA`, `F`, `I`, `EA`, `PA`, `ON`, `OH`,
+`LA`, `OZ`, `SP`, `VE`, `ZL`, `PY`, `4X`, or `9A`), a digit, and three random letters. About
+one in ten targets also has a `/P`, `/M`, or `/` plus a random digit suffix. They are practice
 examples, not validated or guaranteed unassigned callsigns. No callsign list, progress, or settings
 are saved. Practice snapshots use the existing bounded output queue; if it overflows, the normal
 `<OVF>`/Serial warning applies and a display update can be lost.

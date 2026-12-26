@@ -778,6 +778,7 @@ void testGamingMode() {
   decode("-.-.-");
   decode(".--.");
   drainOutput();
+  strcpy(practiceTarget, "A");
   decode(".-");
   testTime += (unsigned long)(6 * ditUs);
   loop1();
@@ -2096,7 +2097,7 @@ void testPracticePlayback() {
   practiceDitSum = 240000;
 
   keyCharacter("..--..", 80000);
-  assert(practicePlaybackPhase == 1 && sounding);
+  assert(practicePlaybackPhase == 3 && !sounding);
   assert(std::string(practiceTarget) == "S1A" && practiceLength == 0);
   assert(!pendingWordSpace && !practiceFinished && practiceAttempt[0] == '\0');
   assert(practiceDitCount == 0 && practiceDitSum == 0);
@@ -2104,6 +2105,13 @@ void testPracticePlayback() {
   drainOutput();
   assert(serialText.find("S1A /  / LISTENING") != std::string::npos && reports.empty());
   testCore = 1;
+
+  testTime += 7 * 80000 - 1;
+  loop1();
+  assert(practicePlaybackPhase == 3 && !sounding && !keyOutput);
+  testTime++;
+  loop1();
+  assert(practicePlaybackPhase == 1 && sounding && !keyOutput);
 
   // S1A: marks and intervening gaps in dits, beginning with a sounding mark.
   const int durations[] = {1, 1, 1, 1, 1, 3, 1, 1, 3, 1, 3, 1, 3, 1, 3, 3, 1, 1, 3};
@@ -2130,19 +2138,25 @@ void testPracticePlayback() {
   testTime += (unsigned long)(6 * ditUs);
   processKeyUpTimeouts(testTime, (unsigned long)(6 * ditUs));
   assert(practiceFinished && std::string(practiceAttempt) == "S1A");
+  ditUs = 100000;
   decode("..--..");
   assert(!practiceFinished && practiceAttempt[0] == '\0');
-  assert(std::string(practiceTarget) == "S1A" && practicePlaybackPhase == 1);
+  assert(std::string(practiceTarget) == "S1A" && practicePlaybackPhase == 3);
+  ditUs = 40000;
+  testTime += 7 * 100000 - 1;
+  loop1();
+  assert(practicePlaybackPhase == 3 && !sounding);
+  testTime++;
+  loop1();
+  assert(practicePlaybackPhase == 1 && sounding);
 
   resetFixture();
   decode("-.-.-");
   decode(".--.");
-  strcpy(practiceTarget, "S1A");
-  decode("......"); // An unrecognized pattern is not a request for playback.
-  assert(std::string(practiceAttempt) == "?" && !practicePlaybackPhase);
+  strcpy(practiceTarget, "E1A");
   decode("..--..");
-  assert(practicePlaybackPhase == 1 && sounding);
-  assert(practiceLength == 0 && std::string(practiceTarget) == "S1A");
+  assert(practicePlaybackPhase == 3 && !sounding);
+  assert(practiceLength == 0 && std::string(practiceTarget) == "E1A");
   testTime += DEBOUNCE_US + 1;
   testKey = LOW;
   loop1();
@@ -2156,7 +2170,10 @@ void testPracticePlayback() {
   assert(std::string(practiceAttempt) == "E");
 
   decode("..--..");
-  assert(practicePlaybackPhase == 1);
+  assert(practicePlaybackPhase == 3);
+  testTime += 7 * 80000;
+  loop1();
+  assert(practicePlaybackPhase == 1 && sounding);
   testTime += 80000;
   loop1();
   assert(practicePlaybackPhase == 2 && !sounding);
@@ -2173,7 +2190,7 @@ void testPracticePlayback() {
   decode("-.-.-");
   decode(".--.");
   decode("..--..");
-  assert(practicePlaybackPhase == 1);
+  assert(practicePlaybackPhase == 3);
   decode("...-.-");
   assert(!practicePlaybackPhase && !sounding && !practiceActive(practiceSession));
 
@@ -2182,10 +2199,10 @@ void testPracticePlayback() {
   testRing = HIGH;
   decode("-.-.-");
   decode(".--.");
-  strcpy(practiceTarget, "S1A");
+  strcpy(practiceTarget, "E1A");
   testTime += 80000;
   paddleCharacter("..--..");
-  assert(practicePlaybackPhase == 1 && sounding);
+  assert(practicePlaybackPhase == 3 && !sounding);
   paddleInputs(LOW, HIGH);
   assert(!practicePlaybackPhase && sounding && keyOutput);
   unsigned long markStart = lastEdgeUs;
@@ -2198,13 +2215,197 @@ void testPracticePlayback() {
   assert(std::string(practiceAttempt) == "E");
 }
 
+void testPracticeCorrection() {
+  resetFixture();
+  decode("-.-.-");
+  decode(".--.");
+  strcpy(practiceTarget, "S1A");
+  keyCharacter(".", 80000);
+  assert(practicePlaybackPhase == 1 && sounding && !keyOutput);
+  assert(std::string(practicePlaybackPattern) == "...");
+  assert(practiceLength == 0 && !practiceFinished && !pendingWordSpace);
+  assert(practiceDitCount == 0 && practiceDahCount == 0);
+
+  for (int i = 0; i < 5; i++) {
+    bool wasSounding = sounding;
+    testTime += 80000 - 1;
+    loop1();
+    assert(sounding == wasSounding && !keyOutput);
+    testTime++;
+    loop1();
+    assert(sounding != wasSounding && !keyOutput);
+  }
+  assert(!practicePlaybackPhase && !practiceFinished);
+  testTime += 6 * 80000;
+  loop1();
+  assert(!practiceFinished && practiceLength == 0);
+  keyCharacter("...", 80000);
+  assert(std::string(practiceAttempt) == "S");
+  keyCharacter(".-", 80000);
+  assert(practicePlaybackPhase == 1 && sounding && !keyOutput);
+  assert(std::string(practicePlaybackPattern) == ".----");
+  assert(practiceLength == 0 && practiceDitCount == 0 && practiceDahCount == 0);
+
+  testTime += DEBOUNCE_US + 1;
+  testKey = LOW;
+  loop1();
+  assert(!practicePlaybackPhase && sounding && keyOutput);
+  testTime += 80000;
+  testKey = HIGH;
+  loop1();
+  testTime += 240000;
+  loop1();
+  assert(practicePlaybackPhase == 1 && std::string(practicePlaybackPattern) == "...");
+
+  resetFixture();
+  decode("-.-.-");
+  decode(".--.");
+  strcpy(practiceTarget, "S1A");
+  decode("......");
+  assert(practicePlaybackPhase == 1 && std::string(practicePlaybackPattern) == "...");
+  assert(practiceLength == 0 && !pendingWordSpace);
+
+  resetFixture();
+  paddleMode = inputModeLocked = true;
+  testRing = HIGH;
+  decode("-.-.-");
+  decode(".--.");
+  strcpy(practiceTarget, "S1A");
+  testTime += 80000;
+  paddleCharacter(".");
+  assert(practicePlaybackPhase == 1 && sounding && !keyOutput);
+  assert(std::string(practicePlaybackPattern) == "..." && practiceLength == 0);
+  paddleInputs(LOW, HIGH);
+  assert(!practicePlaybackPhase && sounding && keyOutput);
+  paddleInputs(HIGH, HIGH);
+  testTime = lastEdgeUs + 80000;
+  loop1();
+  assert(!sounding && !keyOutput);
+
+  resetFixture();
+  decode("-.-.-");
+  decode(".--.");
+  strcpy(practiceTarget, "SM5ABC");
+  strcpy(practiceTarget, "S");
+  decode("...");
+  decode(".-");
+  decode("...");
+  assert(!practicePlaybackPhase && std::string(practiceAttempt) == "SAS");
+  testTime += 6 * 80000;
+  processKeyUpTimeouts(testTime, 6 * 80000);
+  drainOutput();
+  assert(practiceFinished && serialText.find("CHECK COPY") != std::string::npos);
+  assert(pixelRgb == 0xff0000 && reports.empty());
+}
+
+void testPracticeTargetPrefixes() {
+  resetFixture();
+  practiceRandom = 1;
+  std::vector<std::string> seen;
+  int suffixCount = 0;
+  bool seenP = false, seenM = false, seenDigit = false;
+  for (int i = 0; i < 2048; i++) {
+    startPractice();
+    std::string target = practiceTarget;
+    size_t slash = target.find('/');
+    size_t baseLength = slash == std::string::npos ? target.size() : slash;
+    assert(baseLength >= 5 && baseLength <= 6);
+    size_t digit = baseLength - 4;
+    assert(target[digit] >= '0' && target[digit] <= '9');
+    for (size_t j = digit + 1; j < baseLength; j++) {
+      assert(target[j] >= 'A' && target[j] <= 'Z');
+    }
+    if (slash != std::string::npos) {
+      suffixCount++;
+      assert(target.size() == slash + 2);
+      char suffix = target[slash + 1];
+      seenP |= suffix == 'P';
+      seenM |= suffix == 'M';
+      seenDigit |= suffix >= '0' && suffix <= '9';
+      assert(suffix == 'P' || suffix == 'M' || (suffix >= '0' && suffix <= '9'));
+    }
+    for (char c : target) {
+      assert(practicePatternFor(c));
+    }
+    std::string prefix = target.substr(0, digit);
+    if (std::find(seen.begin(), seen.end(), prefix) == seen.end()) {
+      seen.push_back(prefix);
+    }
+    OutputEvent event{};
+    assert(queue_try_remove(&outputQueue, &event));
+    assert(std::string(event.practiceTarget) == target);
+  }
+  for (const char* prefix : {"SM", "K", "G", "DL", "VK", "JA", "F", "I", "EA", "PA",
+                             "ON", "OH", "LA", "OZ", "SP", "VE", "ZL", "PY", "4X", "9A"}) {
+    assert(std::find(seen.begin(), seen.end(), prefix) != seen.end());
+  }
+  assert(seen.size() == 20);
+  assert(suffixCount > 102 && suffixCount < 307 && seenP && seenM && seenDigit);
+}
+
+void testPracticeExtendedCallsign() {
+  resetFixture();
+  decode("-.-.-");
+  decode(".--.");
+  drainOutput();
+  strcpy(practiceTarget, "4X7ABC/P");
+  for (const char* c = practiceTarget; *c; c++) {
+    decode(practicePatternFor(*c));
+    drainOutput();
+    assert(!practicePlaybackPhase);
+  }
+  assert(std::string(practiceAttempt) == "4X7ABC/P" && practiceLength == 8);
+  testCore = 1;
+  testTime += 6 * 80000;
+  processKeyUpTimeouts(testTime, 6 * 80000);
+  drainOutput();
+  assert(practiceFinished && serialText.find("4X7ABC/P / 4X7ABC/P / COPY OK") != std::string::npos);
+  assert(reports.empty());
+
+  testCore = 1;
+  decode("..--..");
+  bool playedSlash = false;
+  for (int i = 0; i < 100 && practicePlaybackPhase; i++) {
+    if (practicePlaybackPattern && std::string(practicePlaybackPattern) == "-..-.") {
+      playedSlash = true;
+    }
+    testTime += 7 * 80000;
+    servicePracticePlayback(testTime);
+  }
+  assert(playedSlash && !practicePlaybackPhase && !sounding && !keyOutput);
+
+  for (const char* c = practiceTarget; *c; c++) {
+    decode(practicePatternFor(*c));
+    drainOutput();
+  }
+  decode("-..-");
+  drainOutput();
+  assert(std::string(practiceAttempt) == "4X7ABC/PX" && !practiceOverflow);
+  decode(".");
+  drainOutput();
+  assert(practiceOverflow && practiceLength == 9);
+  testCore = 1;
+  testTime += 6 * 80000;
+  processKeyUpTimeouts(testTime, 6 * 80000);
+  drainOutput();
+  assert(practiceFinished && pixelRgb == 0xff0000);
+
+  for (const char* c = "4X7ABC"; *c; c++) {
+    decode(practicePatternFor(*c));
+    drainOutput();
+  }
+  decode("--");
+  assert(practicePlaybackPhase == 1 && std::string(practicePlaybackPattern) == "-..-.");
+  assert(practiceLength == 0 && !pendingWordSpace);
+}
+
 void testCallsignPractice() {
   resetFixture();
   decode("-.-.-");
   decode(".--.");
   drainOutput();
   assert((practiceSession & 1) && !(keyboardEpoch & 1));
-  assert(strlen(practiceTarget) >= 5 && strlen(practiceTarget) <= 6);
+  assert(strlen(practiceTarget) >= 5 && strlen(practiceTarget) <= 8);
   assert(serialText.find("SEND CALL") != std::string::npos);
   assert(reports.empty());
 
@@ -2244,6 +2445,7 @@ void testCallsignPractice() {
   drainOutput();
   assert(serialText.find("AVG DAHS LONG") != std::string::npos);
 
+  strcpy(practiceTarget, "VVV");
   practiceCharacter("...-", 240000);
   practiceCharacter("...-", 240000);
   practiceCharacter("...-", 240000);
@@ -2252,14 +2454,8 @@ void testCallsignPractice() {
   loop1();
   drainOutput();
   assert(!(keyboardEpoch & 1) && std::string(practiceAttempt) == "VVV");
-  assert(serialText.find("CHECK COPY") != std::string::npos && reports.empty());
-  assert(pixelRgb == 0xff0000);
-
-  decode("........");
-  testTime += (unsigned long)(6 * ditUs);
-  processKeyUpTimeouts(testTime, (unsigned long)(6 * ditUs));
-  drainOutput();
-  assert(practiceFinished && std::string(practiceAttempt) == "?");
+  assert(serialText.find("COPY OK") != std::string::npos && reports.empty());
+  assert(pixelRgb == 0x00ff00);
 
   strcpy(practiceTarget, "S1A");
   serialText.clear();
@@ -2472,6 +2668,21 @@ void testPracticeDisplay() {
   assert(hasDraw(17, 22, u8g2_font_10x20_tf, 0, "?"));
   checkBounds();
 
+  displayTextDraws.clear();
+  drawPractice("4X7ABC/P", "4X7ABC/PX", "CHECK COPY", true, false);
+  assert(hasDraw(78, 0, u8g2_font_10x20_tf, 1, "/"));
+  assert(hasDraw(91, 0, u8g2_font_10x20_tf, 1, "P"));
+  assert(hasDraw(78, 22, u8g2_font_10x20_tf, 1, "/"));
+  assert(hasDraw(91, 22, u8g2_font_10x20_tf, 1, "P"));
+  assert(hasDraw(104, 22, u8g2_font_10x20_tf, 0, "X"));
+  checkBounds();
+
+  displayTextDraws.clear();
+  drawPractice("SM5ABC", "SM5ABCXYZ", "CHECK COPY", true, false);
+  assert(hasDraw(102, 22, u8g2_font_10x20_tf, 0, "X"));
+  assert(hasDraw(118, 22, u8g2_font_10x20_tf, 1, "+"));
+  checkBounds();
+
   resetFixture();
   decode("-.-.-");
   decode(".--.");
@@ -2547,6 +2758,9 @@ int main() {
   testReferenceQuality();
   testRepeatedVAcquisition();
   testPracticePlayback();
+  testPracticeCorrection();
+  testPracticeTargetPrefixes();
+  testPracticeExtendedCallsign();
   testCallsignPractice();
   testPracticePixel();
   testPracticePixelTiming();

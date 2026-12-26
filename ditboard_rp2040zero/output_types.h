@@ -15,6 +15,7 @@ struct Edge {
   unsigned long referencePeriodUs; // scheduled half-period, retained across speed updates
 };
 const int EDGE_N = 32;             // more than the ~21 edges in the 21-dit trace window
+const int PRACTICE_CALL_CAPACITY = 10; // eight-character target plus one extra character and terminator
 
 // ---- bounded core 1 -> core 0 output, including immutable trace snapshots ----
 struct OutputEvent {
@@ -25,7 +26,7 @@ struct OutputEvent {
   bool practice;
   bool practiceFinished, practiceOverflow;
   unsigned int practiceSession;
-  char practiceTarget[8], practiceAttempt[8], practiceFeedback[19];
+  char practiceTarget[PRACTICE_CALL_CAPACITY], practiceAttempt[PRACTICE_CALL_CAPACITY], practiceFeedback[19];
   unsigned int keyboardEpoch;
   float ditUs, phaseErrorDits;
   unsigned long t;
