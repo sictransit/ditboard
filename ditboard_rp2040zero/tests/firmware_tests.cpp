@@ -2298,6 +2298,31 @@ void testPracticeCorrection() {
   assert(pixelRgb == 0xff0000 && reports.empty());
 }
 
+void testPracticeTargetPrefixes() {
+  resetFixture();
+  practiceRandom = 1;
+  std::vector<std::string> seen;
+  for (int i = 0; i < 2048; i++) {
+    startPractice();
+    std::string target = practiceTarget;
+    size_t digit = target.find_first_of("0123456789");
+    assert(digit >= 1 && digit <= 2 && target.size() == digit + 4);
+    for (char c : target) {
+      assert(practicePatternFor(c));
+    }
+    std::string prefix = target.substr(0, digit);
+    if (std::find(seen.begin(), seen.end(), prefix) == seen.end()) {
+      seen.push_back(prefix);
+    }
+    OutputEvent event{};
+    assert(queue_try_remove(&outputQueue, &event));
+  }
+  for (const char* prefix : {"SM", "K", "G", "DL", "VK", "JA", "F", "I", "EA", "PA",
+                             "ON", "OH", "LA", "OZ", "SP", "VE", "ZL", "PY"}) {
+    assert(std::find(seen.begin(), seen.end(), prefix) != seen.end());
+  }
+}
+
 void testCallsignPractice() {
   resetFixture();
   decode("-.-.-");
@@ -2643,6 +2668,7 @@ int main() {
   testRepeatedVAcquisition();
   testPracticePlayback();
   testPracticeCorrection();
+  testPracticeTargetPrefixes();
   testCallsignPractice();
   testPracticePixel();
   testPracticePixelTiming();

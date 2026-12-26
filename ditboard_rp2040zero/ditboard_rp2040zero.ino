@@ -623,7 +623,8 @@ void startPractice() {
   if (!practiceRandom) {
     practiceRandom = (uint32_t)micros() | 1u;
   }
-  const char* prefixes[] = {"SM", "K", "G", "DL", "VK", "JA"};
+  const char* prefixes[] = {"SM", "K", "G", "DL", "VK", "JA", "F", "I", "EA", "PA",
+                            "ON", "OH", "LA", "OZ", "SP", "VE", "ZL", "PY"};
   const char* prefix = prefixes[nextPracticeRandom() % (sizeof prefixes / sizeof prefixes[0])];
   int digit = nextPracticeRandom() % 10;
   char a = 'A' + nextPracticeRandom() % 26;

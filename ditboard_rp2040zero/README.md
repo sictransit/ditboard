@@ -179,7 +179,8 @@ behavior. `<SK>` exits to the offline idle screen. USB typing stays disabled thr
 practice; set paddle speed before entering. A gap over five dits ends an attempt, including a partial
 one, and backspace is not an edit operation in this mode.
 
-Targets combine a small selection of prefixes, a digit, and three random letters. They are practice
+Targets combine a prefix (`SM`, `K`, `G`, `DL`, `VK`, `JA`, `F`, `I`, `EA`, `PA`, `ON`, `OH`,
+`LA`, `OZ`, `SP`, `VE`, `ZL`, or `PY`), a digit, and three random letters. They are practice
 examples, not validated or guaranteed unassigned callsigns. No callsign list, progress, or settings
 are saved. Practice snapshots use the existing bounded output queue; if it overflows, the normal
 `<OVF>`/Serial warning applies and a display update can be lost.
