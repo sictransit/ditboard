@@ -55,7 +55,7 @@ const int OLED_SDA  = 4;     // GP4 = I2C0 SDA
 const int OLED_SCL  = 5;     // GP5 = I2C0 SCL
 const int KEY_DOWN_PIN = 12; // GP12: accepted key-down output (HIGH = down); -1 disables it
 const int DIT_TRAIN_PIN = 11; // GP11: dit-train reference (HIGH = key should be down); -1 disables it
-const uint16_t DEFAULT_TONE_HZ = 880;
+const uint16_t DEFAULT_TONE_HZ = 1175;
 const unsigned int MIN_TONE_UNITS = 2, MAX_TONE_UNITS = 30;
 const unsigned long DEBOUNCE_US = 3000;       // lockout after an accepted edge (see loop1())
 const uint8_t* const KEYBOARD_LAYOUT = KeyboardLayout_sv_SE; // match the host; use KeyboardLayout_en_US for US

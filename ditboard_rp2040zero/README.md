@@ -50,7 +50,7 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
 
 ## 2. What it does
 
-- **Sidetone:** 880 Hz by default on a magnetic buzzer while the key is down, adjustable by command. GP12 exposes accepted key-down
+- **Sidetone:** 1175 Hz by default on a magnetic buzzer while the key is down, adjustable by command. GP12 exposes accepted key-down
   status for an oscilloscope; an external LED with a series resistor is optional.
 - **Reference output:** GP11 exposes the dit-train wave for an oscilloscope. HIGH is the reference
   key-down half; LOW is key-up or inactive. It works offline and online and stops after ten idle dits.
@@ -86,7 +86,7 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
   | `T` / `N` | `-` / `-.` | Tab / enter |
   | `C` | `-.-.` | Toggle Ctrl mode: straight-key down/up holds/releases left Ctrl; paddle contacts directly hold/release left/right Ctrl, including both when squeezed. Paddle decoding continues locally. Repeat to return to text mode. |
   | `Q` / `S` | `--.-` / `...` | Raise / lower paddle speed by 5 WPM (3-48 WPM; paddle mode only). |
-  | `F` | `..-.` | Set sidetone: `F` resets to 880 Hz; append digits in the same word for 100 Hz units, e.g. `F12` sets 1200 Hz. |
+  | `F` | `..-.` | Set sidetone: `F` resets to 1175 Hz; append digits in the same word for 100 Hz units, e.g. `F12` sets 1200 Hz. |
   | `G` | `--.` | Toggle gaming mode, omitting automatic word spaces from USB, Serial and OLED. Starts off; persists across online/offline transitions until toggled again or restarted. Other keys and commands are unchanged. |
   | `P` | `.--.` | Start callsign practice offline; online, show `<OFF>` and sound `?`. |
   | `?` | `..--..` | Show `<HELP>` and print the firmware version, author, hardware target and Morse/command legend on Serial; also type it over USB when online, connected and in text mode. |
@@ -404,7 +404,7 @@ For a four-channel capture, use:
 | CH1 | GP14, MCU side of R4/C3 | filtered key input; falling edge = contact closed |
 | CH2 | TP1 (GP12) | accepted key state; rising edge = key-down |
 | CH3 | GP16 | WS2812 data bursts at 800 kbit/s, not a simple LED-on waveform |
-| CH4 | GP15, MCU side of R3 | buzzer drive (880 Hz by default); includes command acknowledgement tones |
+| CH4 | GP15, MCU side of R3 | buzzer drive (1175 Hz by default); includes command acknowledgement tones |
 
 Use high-impedance x10 probes and connect all probe grounds only to board GND / jack sleeve.
 Check earth-referenced scope and USB grounding first; do not connect a transmitter keying voltage
@@ -554,7 +554,7 @@ live-reference speed update between edges.
 
 | Constant | Default | Effect |
 |---|---|---|
-| `DEFAULT_TONE_HZ` | 880 | initial and reset sidetone pitch |
+| `DEFAULT_TONE_HZ` | 1175 | initial and reset sidetone pitch |
 | `DEBOUNCE_US` | 3000 | straight-key edge lockout / paddle contact stability time; raise for bouncy keys |
 | `Q_GOOD` / `Q_BAD` | 0.10 / 0.40 | phase error (dits) mapped to green / red |
 | `PAUSE_DITS` | 10 | idle time after which the reference stops and re-locks |
