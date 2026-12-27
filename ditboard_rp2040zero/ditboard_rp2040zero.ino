@@ -59,7 +59,7 @@ const uint16_t DEFAULT_TONE_HZ = 880;
 const unsigned int MIN_TONE_UNITS = 2, MAX_TONE_UNITS = 30;
 const unsigned long DEBOUNCE_US = 3000;       // lockout after an accepted edge (see loop1())
 const uint8_t* const KEYBOARD_LAYOUT = KeyboardLayout_sv_SE; // match the host; use KeyboardLayout_en_US for US
-const char* const FIRMWARE_VERSION = "1.1.0";
+const char* const FIRMWARE_VERSION = "1.2.0";
 
 Adafruit_NeoPixel pixel(1, PIXEL_PIN, NEO_RGB + NEO_KHZ800);
 
