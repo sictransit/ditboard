@@ -50,7 +50,7 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
 
 ## 2. What it does
 
-- **Sidetone:** 600 Hz on a magnetic buzzer while the key is down. GP12 exposes accepted key-down
+- **Sidetone:** 1175 Hz by default on a magnetic buzzer while the key is down, adjustable by command. GP12 exposes accepted key-down
   status for an oscilloscope; an external LED with a series resistor is optional.
 - **Reference output:** GP11 exposes the dit-train wave for an oscilloscope. HIGH is the reference
   key-down half; LOW is key-up or inactive. It works offline and online and stops after ten idle dits.
@@ -65,7 +65,7 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
 - **Speed tracking:** the dit length follows sustained, consistent mixed dit/dah keying, shown as WPM.
   Erratic tapping and isolated malformed marks do not directly pull the speed estimate around. In paddle
   mode the speed starts at the dit length in effect when paddles are detected (normally 15 WPM)
-  and can be adjusted with `<CMD> F` / `<CMD> S`.
+  and can be adjusted with `<CMD> Q` / `<CMD> S`.
 - **Paddles:** holding the tip or ring contact repeats dits or dahs; squeezing both alternates them.
   A brief opposite-paddle press during an element is remembered for the next available element.
 - **Keying coach:**
@@ -85,7 +85,8 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
   | `X` | `-..-` | Delete |
   | `T` / `N` | `-` / `-.` | Tab / enter |
   | `C` | `-.-.` | Toggle Ctrl mode: straight-key down/up holds/releases left Ctrl; paddle contacts directly hold/release left/right Ctrl, including both when squeezed. Paddle decoding continues locally. Repeat to return to text mode. |
-  | `F` / `S` | `..-.` / `...` | Raise / lower paddle speed by 5 WPM (3-48 WPM; paddle mode only). |
+  | `Q` / `S` | `--.-` / `...` | Raise / lower paddle speed by 5 WPM (3-48 WPM; paddle mode only). |
+  | `F` | `..-.` | Set sidetone: `F` resets to 1175 Hz; append digits in the same word for 100 Hz units, e.g. `F12` sets 1200 Hz. |
   | `G` | `--.` | Toggle gaming mode, omitting automatic word spaces from USB, Serial and OLED. Starts off; persists across online/offline transitions until toggled again or restarted. Other keys and commands are unchanged. |
   | `P` | `.--.` | Start callsign practice offline; online, show `<OFF>` and sound `?`. |
   | `?` | `..--..` | Show `<HELP>` and print the firmware version, author, hardware target and Morse/command legend on Serial; also type it over USB when online, connected and in text mode. |
@@ -94,7 +95,12 @@ Do not call anything slow (I²C, `delay()`, long loops) on the key-edge path.
   The help target is configured, not a detected board revision; its legend follows `MORSE` table order:
   letters, digits, punctuation, then prosigns and controls.
 
-  Outside practice, the RGB LED stays steady blue while waiting for and decoding the selector, even offline.
+  For `F`, send any digits with normal character spacing and finish with a word gap (over five dits).
+  Valid values are 2-30 units (200-3000 Hz); other values leave the pitch unchanged and
+  show `<?>`. A non-digit also ends entry and is processed normally. The setting applies to sidetone,
+  acknowledgements and practice playback, works online or offline, and resets on restart.
+
+  Outside practice, the RGB LED stays steady blue while waiting for and decoding the selector or frequency, even offline.
   An accepted command sounds Morse `R` (`.-.`) at 1.5 times the current keying speed. An unknown selector
   shows `<?>` locally, sounds `?` (`..--..`) and sends no USB key. Starting to key again interrupts either
   confirmation.
@@ -122,11 +128,11 @@ The status row begins with `OFF` while offline and `CW` while online. WPM and Q 
 | CW 15WPM Q  87%          |  status row     (y 0..12)
 | CQ CQ DE SM5SYO          |  text row 1     (18 columns, y 13..25)
 | PSE K                    |  text row 2     (y 26..38)
-| ####  ############      |  key bars       (y 41..51)
-| ---------------------- |  key baseline   (y 52)
-|     +-+   +-+   +--     |  reference high (y 55)
-| |   | |   | |   |       |
-| +---+ +---+ +---+       |  reference low  (y 62)
+| ####  ############       |  key bars       (y 41..51)
+| ------------------------ |  key baseline   (y 52)
+|     +-+   +-+   +--      |  reference high (y 55)
+| |   | |   | |   |        |
+| +---+ +---+ +---+        |  reference low  (y 62)
 +--------------------------+
 ```
 
@@ -250,7 +256,7 @@ are saved. Practice snapshots use the existing bounded output queue; if it overf
   If the dah paddle is held at power-up, release it before sending the startup sequence.
 - The first ring closure selects paddles; otherwise the first successful `VVV` locks in straight-key
   mode. The selection persists through `<SK>` and subsequent activations. Power off before changing
-  key type. Paddle speed starts at the detected dit length and can be adjusted with `<CMD> F` / `<CMD> S`.
+  key type. Paddle speed starts at the detected dit length and can be adjusted with `<CMD> Q` / `<CMD> S`.
 
 ---
 
@@ -398,7 +404,7 @@ For a four-channel capture, use:
 | CH1 | GP14, MCU side of R4/C3 | filtered key input; falling edge = contact closed |
 | CH2 | TP1 (GP12) | accepted key state; rising edge = key-down |
 | CH3 | GP16 | WS2812 data bursts at 800 kbit/s, not a simple LED-on waveform |
-| CH4 | GP15, MCU side of R3 | 600 Hz buzzer drive; includes command acknowledgement tones |
+| CH4 | GP15, MCU side of R3 | buzzer drive (1175 Hz by default); includes command acknowledgement tones |
 
 Use high-impedance x10 probes and connect all probe grounds only to board GND / jack sleeve.
 Check earth-referenced scope and USB grounding first; do not connect a transmitter keying voltage
@@ -420,7 +426,7 @@ use WS2812 decoding or an optical sensor to measure actual LED behaviour.
   Practice still uses the gap to finish an attempt.
 - **Speed:** starts at 80 ms (15 WPM), with a trusted dit length clamped to 25-400 ms (48-3 WPM).
   **Only straight-key marks** feed the estimate; see the confidence rules below. Paddle speed does not
-  adapt automatically; adjust it with `<CMD> F` / `<CMD> S`.
+  adapt automatically; adjust it with `<CMD> Q` / `<CMD> S`.
 - After `<CMD>` the next decoded non-`<CMD>` item normally selects a command; only its first character is used,
   so other prosigns map to `<?>`. `<SK>` always takes the keyboard offline instead. Another `<CMD>` rearms
   command mode. A gap longer than five estimated dits after `<CMD>`'s final release cancels it if no
@@ -548,7 +554,7 @@ live-reference speed update between edges.
 
 | Constant | Default | Effect |
 |---|---|---|
-| `TONE_HZ` | 600 | sidetone pitch |
+| `DEFAULT_TONE_HZ` | 1175 | initial and reset sidetone pitch |
 | `DEBOUNCE_US` | 3000 | straight-key edge lockout / paddle contact stability time; raise for bouncy keys |
 | `Q_GOOD` / `Q_BAD` | 0.10 / 0.40 | phase error (dits) mapped to green / red |
 | `PAUSE_DITS` | 10 | idle time after which the reference stops and re-locks |

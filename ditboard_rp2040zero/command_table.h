@@ -9,6 +9,7 @@ enum CommandAction {
   COMMAND_HELP,
   COMMAND_FASTER,
   COMMAND_SLOWER,
+  COMMAND_TONE,
   COMMAND_GAME_MODE,
   COMMAND_PRACTICE
 };
@@ -32,8 +33,9 @@ const Command COMMANDS[] = {
   {'T', KEY_TAB, "<TAB>", "Tab", COMMAND_KEY},
   {'N', KEY_RETURN, "<ENTER>", "Enter", COMMAND_KEY},
   {'C', 0, "<CTRL MODE>", "Toggle CTRL mode", COMMAND_CTRL_MODE},
-  {'F', 0, "<FASTER>", "Paddle +5 WPM", COMMAND_FASTER},
+  {'Q', 0, "<FASTER>", "Paddle +5 WPM", COMMAND_FASTER},
   {'S', 0, "<SLOWER>", "Paddle -5 WPM", COMMAND_SLOWER},
+  {'F', 0, "<TONE>", "Sidetone: F resets to 1175 Hz; F2-F30 sets 200-3000 Hz", COMMAND_TONE},
   {'G', 0, "<GAME MODE>", "Toggle gaming mode", COMMAND_GAME_MODE},
   {'P', 0, "<PRACTICE>", "Callsign practice (offline)", COMMAND_PRACTICE},
   {'?', 0, "<HELP>", "Help", COMMAND_HELP},

@@ -55,10 +55,11 @@ const int OLED_SDA  = 4;     // GP4 = I2C0 SDA
 const int OLED_SCL  = 5;     // GP5 = I2C0 SCL
 const int KEY_DOWN_PIN = 12; // GP12: accepted key-down output (HIGH = down); -1 disables it
 const int DIT_TRAIN_PIN = 11; // GP11: dit-train reference (HIGH = key should be down); -1 disables it
-const uint16_t TONE_HZ = 600;                 // sidetone frequency
+const uint16_t DEFAULT_TONE_HZ = 1175;
+const unsigned int MIN_TONE_UNITS = 2, MAX_TONE_UNITS = 30;
 const unsigned long DEBOUNCE_US = 3000;       // lockout after an accepted edge (see loop1())
 const uint8_t* const KEYBOARD_LAYOUT = KeyboardLayout_sv_SE; // match the host; use KeyboardLayout_en_US for US
-const char* const FIRMWARE_VERSION = "1.1.0";
+const char* const FIRMWARE_VERSION = "1.2.0";
 
 Adafruit_NeoPixel pixel(1, PIXEL_PIN, NEO_RGB + NEO_KHZ800);
 
@@ -88,6 +89,9 @@ char morseSymbol[16];            // dots/dashes of the character being keyed
 int symbolLength = 0;            // elements in morseSymbol[]; extras beyond 15 are dropped
 bool pendingWordSpace = false;       // a character was just decoded: a word space may follow
 bool awaitingCommandSelector = false; // waiting for a command selector until a word gap
+bool enteringTone = false, toneHasDigits = false, toneInvalid = false;
+unsigned int toneUnits = 0;
+uint16_t toneHz = DEFAULT_TONE_HZ; // core 1 only
 int commandAckPhase = 0;         // 0 = idle, 1 = tone, 2 = intra-character gap
 unsigned long commandAckStartUs = 0, commandAckDitUs = 0;
 const char* commandAckPattern = nullptr;
@@ -389,7 +393,7 @@ void updateReferenceOutput(unsigned long now) {
 void updatePixel(unsigned long now, bool force) {
   updateReferenceOutput(now);
   bool practice = practiceActive(practiceSession);
-  bool blue = !practice && (awaitingCommandSelector || !keyboardOnline(keyboardEpoch));
+  bool blue = !practice && (awaitingCommandSelector || enteringTone || !keyboardOnline(keyboardEpoch));
   bool on;
   if (practice && practiceFlash && now - practiceFlashStartUs >= PRACTICE_FLASH_US) {
     practiceFlash = 0;
@@ -409,7 +413,7 @@ void updatePixel(unsigned long now, bool force) {
     }
     on = offlineBlueOn;
   }
-  on = on || (!practice && awaitingCommandSelector);
+  on = on || (!practice && (awaitingCommandSelector || enteringTone));
   if (!on) {
     if (pixelOn) {
       pixelOff();
@@ -423,6 +427,7 @@ void updatePixel(unsigned long now, bool force) {
 void setKeyboardOnline(bool online) {
   consecutiveOfflineVs = 0;
   awaitingCommandSelector = false;
+  enteringTone = false;
   if (online) {
     inputModeLocked = true;
   }
@@ -567,7 +572,7 @@ void startPracticePlayback(bool wholeTarget, char correctedChar) {
   practicePlaybackStartUs = micros();
   practicePlaybackPhase = wholeTarget ? 3 : 1;
   if (!wholeTarget) {
-    tone(BUZZER, TONE_HZ);
+    tone(BUZZER, toneHz);
   }
 }
 
@@ -589,7 +594,7 @@ void servicePracticePlayback(unsigned long nowUs) {
   practicePlaybackStartUs = nowUs;
   if (practicePlaybackPhase == 2 || practicePlaybackPhase == 3) {
     practicePlaybackPhase = 1;
-    tone(BUZZER, TONE_HZ);
+    tone(BUZZER, toneHz);
     return;
   }
   noTone(BUZZER);
@@ -1246,6 +1251,9 @@ void sendCommand(char c, bool usb) {
     case COMMAND_PRACTICE:
       // Practice is started on core 1 in publishDecodedSymbol().
       break;
+    case COMMAND_TONE:
+      // Frequency entry is handled on core 1 in publishDecodedSymbol().
+      break;
   }
 }
 
@@ -1256,7 +1264,7 @@ void startCommandAck(bool recognized) {
   commandAckStartUs = micros();
   // Playback runs at 1.5 times the estimated keying speed.
   commandAckDitUs = (unsigned long)(ditUs / 1.5f);
-  tone(BUZZER, TONE_HZ);
+  tone(BUZZER, toneHz);
 }
 
 void serviceCommandAck(unsigned long nowUs) {
@@ -1281,7 +1289,7 @@ void serviceCommandAck(unsigned long nowUs) {
       commandAckPhase = 2;
     }
   } else {
-    tone(BUZZER, TONE_HZ);
+    tone(BUZZER, toneHz);
     commandAckPhase = 1;
   }
 }
@@ -1311,8 +1319,38 @@ bool handleOfflineActivation(const char* text) {
   return false;
 }
 
+void finishToneCommand(bool acknowledge) {
+  bool valid = !toneInvalid && (!toneHasDigits || toneUnits >= MIN_TONE_UNITS);
+  enteringTone = false;
+  if (valid) {
+    toneHz = toneHasDigits ? toneUnits * 100 : DEFAULT_TONE_HZ;
+  }
+  if (!acknowledge) {
+    tone(BUZZER, toneHz);
+  }
+  if (postOutput(valid ? "<TONE>" : "<?>", false, true, false)) {
+    if (acknowledge) {
+      startCommandAck(valid);
+    }
+  }
+}
+
 void publishDecodedSymbol(const char* text, bool printable, bool recognized) {
   bool special = false;
+  if (enteringTone) {
+    if (text[0] >= '0' && text[0] <= '9' && text[1] == '\0') {
+      unsigned int digit = text[0] - '0';
+      toneHasDigits = true;
+      if (toneUnits > (MAX_TONE_UNITS - digit) / 10) {
+        toneInvalid = true;
+      } else {
+        toneUnits = toneUnits * 10 + digit;
+      }
+      pendingWordSpace = false;
+      return;
+    }
+    finishToneCommand(true);
+  }
   if (!strcmp(text, "<SK>")) {
     if (practiceActive(practiceSession)) {
       stopPracticePlayback();
@@ -1351,6 +1389,10 @@ void publishDecodedSymbol(const char* text, bool printable, bool recognized) {
           startPractice();
           startCommandAck(true);
         }
+      } else if (!strcmp(text, "F")) {
+        enteringTone = true;
+        toneHasDigits = toneInvalid = false;
+        toneUnits = 0;
       } else if (postOutput(text, true, true, true)) {
         startCommandAck(commandIndex(text[0]) >= 0);
       }
@@ -1570,7 +1612,11 @@ void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
   commandAckPhase = 0;
   commandAckPattern = nullptr;
   stopPracticePlayback();
-  tone(BUZZER, TONE_HZ);
+  if (enteringTone && symbolLength == 0 && gapUs > 5 * ditUs) {
+    finishToneCommand(false);
+  } else {
+    tone(BUZZER, toneHz);
+  }
   updateCtrlModifiers(true);
   anchorDown = true;
 
@@ -1655,6 +1701,9 @@ void processKeyUpTimeouts(unsigned long nowUs, unsigned long gapUs) {
   }
   if (awaitingCommandSelector && symbolLength == 0 && gapUs > 5 * ditUs) {
     awaitingCommandSelector = false;
+  }
+  if (enteringTone && symbolLength == 0 && gapUs > 5 * ditUs) {
+    finishToneCommand(true);
   }
   if (gapUs > 5 * ditUs) {
     consecutiveOfflineVs = 0;
