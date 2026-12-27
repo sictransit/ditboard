@@ -35,6 +35,6 @@ jobs:
           arduino-cli config add board_manager.additional_urls https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
           arduino-cli core update-index
           arduino-cli core install rp2040:rp2040@6.5.0
-          arduino-cli lib install "U8g2@2.37.1" "Adafruit NeoPixel@1.16.0"
+          arduino-cli lib install "U8g2@2.36.19" "Adafruit NeoPixel@1.16.0"
       - name: Compile for Waveshare RP2040 Zero
         run: arduino-cli compile --fqbn rp2040:rp2040:waveshare_rp2040_zero:usbstack=picosdk ditboard_rp2040zero
