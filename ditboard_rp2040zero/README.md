@@ -128,11 +128,11 @@ The status row begins with `OFF` while offline and `CW` while online. WPM and Q 
 | CW 15WPM Q  87%          |  status row     (y 0..12)
 | CQ CQ DE SM5SYO          |  text row 1     (18 columns, y 13..25)
 | PSE K                    |  text row 2     (y 26..38)
-| ####  ############      |  key bars       (y 41..51)
-| ---------------------- |  key baseline   (y 52)
-|     +-+   +-+   +--     |  reference high (y 55)
-| |   | |   | |   |       |
-| +---+ +---+ +---+       |  reference low  (y 62)
+| ####  ############       |  key bars       (y 41..51)
+| ------------------------ |  key baseline   (y 52)
+|     +-+   +-+   +--      |  reference high (y 55)
+| |   | |   | |   |        |
+| +---+ +---+ +---+        |  reference low  (y 62)
 +--------------------------+
 ```
 
