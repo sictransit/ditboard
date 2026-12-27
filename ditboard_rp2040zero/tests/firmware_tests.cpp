@@ -16,6 +16,7 @@ thread_local int testCore = 0;
 unsigned long testTime = 100000;
 unsigned long testMicrosStep = 0;
 bool testKey = true, testRing = false, mounted = true, hidReady = true, sounding = false;
+int soundingHz = 0;
 int displayTransfers = 0;
 int displayHorizontalLines = 0;
 int displayClears = 0;
@@ -84,9 +85,10 @@ void digitalWrite(int pin, int value) {
   keyOutput = value;
   timingOutput.push_back(value ? 'K' : 'k');
 }
-void tone(int, int) {
+void tone(int, int frequency) {
   assert(testCore == 1);
   sounding = true;
+  soundingHz = frequency;
   timingOutput.push_back('T');
 }
 void noTone(int) {
@@ -299,6 +301,9 @@ void resetFixture() {
   lastPaddleDah = true;
   symbolLength = 0;
   pendingWordSpace = awaitingCommandSelector = false;
+  enteringTone = toneHasDigits = toneInvalid = false;
+  toneUnits = 0;
+  toneHz = DEFAULT_TONE_HZ;
   commandAckPhase = 0;
   commandAckPattern = nullptr;
   commandAckElement = 0;
@@ -824,7 +829,8 @@ void testHelpCommand() {
   const char* commands[] = {"U ..- Up", "D -.. Down", "L .-.. Left", "R .-. Right",
                             "H .... Home", "E . End", "X -..- Delete", "T - Tab",
                             "N -. Enter", "C -.-. Toggle CTRL mode",
-                            "F ..-. Paddle +5 WPM", "S ... Paddle -5 WPM",
+                            "Q --.- Paddle +5 WPM", "S ... Paddle -5 WPM",
+                            "F ..-. Sidetone: F resets to 880 Hz; F2-F30 sets 200-3000 Hz",
                             "G --. Toggle gaming mode", "? ..--.. Help"};
   for (const char* command : commands) {
     assert(helpText.find(std::string(command) + "\n") != std::string::npos);
@@ -1305,7 +1311,7 @@ void testPaddleSpeedCommands() {
   paddleMode = true;
   ditUs = 80000;
   decode("-.-.-");
-  decode("..-.");
+  decode("--.-");
   drainOutput();
   assert(serialText == "<FASTER>");
   applySpeedRequest();
@@ -1320,10 +1326,114 @@ void testPaddleSpeedCommands() {
 
   resetOnlineFixture();
   decode("-.-.-");
-  decode("..-.");
+  decode("--.-");
   drainOutput();
   applySpeedRequest();
   assert(fabsf(ditUs - 80000) < 1);
+}
+
+void testToneCommands() {
+  resetOnlineFixture();
+  const unsigned long unit = 80000;
+  keyCharacter("-.-.-", unit);
+  keyCharacter("..-.", unit);
+  assert(enteringTone && !sounding && toneHz == 880);
+  keyCharacter(".----", unit);
+  keyCharacter("..---", unit);
+  assert(enteringTone && toneHz == 880 && reports.empty());
+  testTime = lastEdgeUs + (unsigned long)(5 * ditUs) + 1;
+  loop1();
+  assert(!enteringTone && toneHz == 1200 && soundingHz == 1200);
+  drainOutput();
+  assert(serialText == "<TONE>" && reports.empty());
+
+  testCore = 1;
+  startPracticePlayback(false, 'A');
+  assert(soundingHz == 1200);
+  stopPracticePlayback();
+  setKeyboardOnline(false);
+  setKeyboardOnline(true);
+  assert(toneHz == 1200);
+  handleKeyPress(testTime, 0);
+  assert(soundingHz == 1200);
+  noTone(BUZZER);
+  decode("-.-.-");
+  decode("..-.");
+  testTime = lastEdgeUs + (unsigned long)(5 * ditUs) + 1;
+  loop1();
+  assert(toneHz == 880 && soundingHz == 880);
+
+  struct ToneCase {
+    const char* first;
+    const char* second;
+    const char* third;
+    int expectedHz;
+    bool valid;
+  };
+  const ToneCase cases[] = {
+    {"-----", nullptr, nullptr, 1200, false}, // 0
+    {".----", nullptr, nullptr, 1200, false}, // 1
+    {"..---", nullptr, nullptr, 200, true},   // 2
+    {"...--", "-----", nullptr, 3000, true},  // 30
+    {"...--", ".----", nullptr, 1200, false}, // 31
+    {"...--", "-----", "-----", 1200, false}, // 300
+    {"-----", "-----", "..---", 200, true},   // 002
+  };
+  for (const auto& test : cases) {
+    resetOnlineFixture();
+    toneHz = 1200;
+    decode("-.-.-");
+    decode("..-.");
+    decode(test.first);
+    if (test.second) {
+      decode(test.second);
+    }
+    if (test.third) {
+      decode(test.third);
+    }
+    testTime = lastEdgeUs + (unsigned long)(5 * ditUs) + 1;
+    loop1();
+    drainOutput();
+    assert(toneHz == test.expectedHz && reports.empty());
+    assert(serialText == (test.valid ? "<TONE>" : "<?>"));
+    assert(std::string(commandAckPattern) == (test.valid ? ".-." : "..--.."));
+  }
+
+  resetOnlineFixture();
+  decode("-.-.-");
+  decode("..-.");
+  decode("..---");
+  decode(".-"); // non-digit terminates entry and remains normal text
+  drainOutput();
+  assert(toneHz == 200 && serialText == "<TONE>A");
+  assert((reports == std::vector<int>{'a', 0}));
+
+  resetFixture();
+  decode("-.-.-");
+  decode("..-.");
+  decode("..---");
+  testTime += (unsigned long)(6 * ditUs);
+  testKey = LOW;
+  loop1(); // a new key-down may be the first poll after the gap
+  assert(!enteringTone && toneHz == 200 && soundingHz == 200);
+  drainOutput();
+  assert(serialText == "<TONE>" && reports.empty());
+
+  resetOnlineFixture();
+  toneHz = 1200;
+  decode("-.-.-");
+  decode("..-.");
+  drainOutput();
+  testCore = 1;
+  for (int i = 0; i < OUTPUT_N; i++) {
+    postOutput("A", false, false, false);
+  }
+  testTime += (unsigned long)(6 * ditUs);
+  testKey = LOW;
+  timingOutput.clear();
+  loop1();
+  assert(timingOutput.size() >= 2 && timingOutput[0] == 'K' && timingOutput[1] == 'T');
+  assert(toneHz == 880 && soundingHz == 880 && outputDropped.load() == 1);
 }
 
 void testCtrlMode() {
@@ -2780,7 +2890,7 @@ int main() {
   testOfflineIdleScreen();
   testDisplayBlanking();
   testCtrlMode();
-  testPaddleSpeedCommands();  testPaddles();
+  testPaddleSpeedCommands();  testToneCommands();  testPaddles();
   std::cout << "PASS: speed confidence/outliers/random tapping/3-48 WPM changes, "
                "core isolation, snapshots, reference phase continuity, USB routing, command timeout, "
                "offline controls/blink/backlog, paddles\n";
