@@ -59,7 +59,7 @@ const uint16_t DEFAULT_TONE_HZ = 1175;
 const unsigned int MIN_TONE_UNITS = 2, MAX_TONE_UNITS = 30;
 const unsigned long DEBOUNCE_US = 3000;       // lockout after an accepted edge (see loop1())
 const uint8_t* const KEYBOARD_LAYOUT = KeyboardLayout_sv_SE; // match the host; use KeyboardLayout_en_US for US
-const char* const FIRMWARE_VERSION = "1.2.0";
+const char* const FIRMWARE_VERSION = "1.2.1";
 
 Adafruit_NeoPixel pixel(1, PIXEL_PIN, NEO_RGB + NEO_KHZ800);
 
@@ -801,25 +801,22 @@ void newLine(bool &scrolled) {
 bool idleScreen = false;
 void renderTrace(unsigned long tEnd);
 
-void drawScreenRows(const char* const rows[], int count) {
-  u8g2.clearBuffer();
-  u8g2.setFont(u8g2_font_6x10_tf);
-  for (int i = 0; i < count; i++) {
-    u8g2.drawStr(0, i * 10, rows[i]);
-  }
-  u8g2.setFont(DISPLAY_FONT);
-  markPages(0, 63);
-}
-
 void drawIdle() {
   memset(lines, 0, sizeof lines);
   curLine = col = 0;
   displayEdgeCount = 0;
   char ver[COLS + 1];
   snprintf(ver, sizeof ver, "v%s", FIRMWARE_VERSION);
-  const char* rows[] = {"DITBOARD", ver, "(c) SM5SYO / Mike", "VVV  = keyboard ON",
-                        "<SK> = keyboard OFF", "<CMD> P = practice"};
-  drawScreenRows(rows, sizeof rows / sizeof rows[0]);
+  u8g2.clearBuffer();
+  u8g2.setFont(u8g2_font_10x20_tf);
+  u8g2.drawStr(0, 0, "DITBOARD");
+  u8g2.setFont(u8g2_font_6x10_tf);
+  u8g2.drawStr(86, 10, ver);
+  u8g2.drawStr(0, 24, "(c) SM5SYO / Mike");
+  u8g2.drawStr(0, 38, "VVV/<SK> kbd ON/OFF");
+  u8g2.drawStr(0, 50, "<CMD> P = practice");
+  u8g2.setFont(DISPLAY_FONT);
+  markPages(0, 63);
   idleScreen = true;
 }
 

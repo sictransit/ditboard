@@ -1259,6 +1259,7 @@ void testOfflineIdleScreen() {
   decode("...-.-");
   testCore = 0;
   displayText.clear();
+  displayTextDraws.clear();
   int clears = displayClears;
   memset(u8g2.buffer, 0xff, sizeof u8g2.buffer);
   loop();
@@ -1269,9 +1270,20 @@ void testOfflineIdleScreen() {
   assert(idleScreen && serialText.find("<SK>") != std::string::npos);
   assert(lines[0][0] == 0 && lines[1][0] == 0);
   assert(curLine == 0 && col == 0 && displayEdgeCount == 0);
-  assert(displayText.size() >= 6);
-  assert(displayText[displayText.size() - 6].second == "DITBOARD");
-  assert(displayText.back().second == "<CMD> P = practice");
+  assert(displayTextDraws.size() >= 5);
+  size_t first = displayTextDraws.size() - 5;
+  assert(displayTextDraws[first].text == "DITBOARD" &&
+         displayTextDraws[first].font == u8g2_font_10x20_tf &&
+         displayTextDraws[first].x == 0 && displayTextDraws[first].y == 0);
+  assert(displayTextDraws[first + 1].text == std::string("v") + FIRMWARE_VERSION &&
+         displayTextDraws[first + 1].font == u8g2_font_6x10_tf &&
+         displayTextDraws[first + 1].x >= 80 &&
+         displayTextDraws[first + 1].x + displayTextDraws[first + 1].text.size() * 6 <= 128 &&
+         displayTextDraws[first + 1].y == 10);
+  assert(displayTextDraws[first + 2].text == "(c) SM5SYO / Mike");
+  assert(displayTextDraws[first + 3].text == "VVV/<SK> kbd ON/OFF");
+  assert(displayTextDraws[first + 4].text == "<CMD> P = practice");
+  assert(u8g2.font == DISPLAY_FONT);
 
   decode("-...");
   drainOutput();
@@ -2832,7 +2844,7 @@ int main() {
   assert(keyboardEpoch == 0 && reports.empty() && pixelRgb == 255);
   assert(!keyOutput);
   assert(idleScreen && displayHorizontalLines == 0);
-  assert(displayText.size() == 6 && displayText[0].second == "DITBOARD");
+  assert(displayText.size() == 5 && displayText[0].second == "DITBOARD");
   assert(displayText[2].second == "(c) SM5SYO / Mike");
   displayText.clear();
   processOutputText("A", false, false, 0, 80000, Q_GOOD);
