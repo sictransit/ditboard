@@ -632,6 +632,10 @@ live-reference speed update between edges.
 
 ### Host regression tests
 
+GitHub Actions runs the host firmware and OLED-dump tests on pull requests and pushes to `main`.
+It also compiles the sketch for the Waveshare RP2040 Zero using the Pico SDK USB stack. The workflow
+pins its Arduino CLI, board core and library versions in `.github/workflows/ci.yml`.
+
 Run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\run-tests.ps1` from the sketch folder.
 The execution policy override applies only to that process. The runner uses Visual Studio C++ build tools
 or an available `cl.exe`/`g++.exe`, compiles the actual sketch against test-only peripheral/queue mocks,
