@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    name: Host regression tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - name: Run firmware tests
+        working-directory: ditboard_rp2040zero
+        shell: pwsh
+        run: ./tests/run-tests.ps1
+      - name: Run OLED dump tests
+        run: python -m unittest discover -s ditboard_rp2040zero/tests -p "test_*.py"
+
+  firmware-build:
+    name: RP2040 firmware build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: arduino/setup-arduino-cli@b3cda96fddef6af6c56b4c5efb5c47e2357935db # v2.1.0
+        with:
+          version: 1.6.1
+      - name: Install board and libraries
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
+          arduino-cli core update-index
+          arduino-cli core install rp2040:rp2040@6.5.0
+          arduino-cli lib install "U8g2@2.36.19" "Adafruit NeoPixel@1.16.0"
+      - name: Compile for Waveshare RP2040 Zero
+        run: arduino-cli compile --fqbn rp2040:rp2040:waveshare_rp2040_zero:usbstack=picosdk ditboard_rp2040zero
