@@ -27,6 +27,10 @@ struct DisplayTextDraw {
   std::string text;
 };
 std::vector<DisplayTextDraw> displayTextDraws;
+struct DisplayLineDraw {
+  int x1, y1, x2, y2, color;
+};
+std::vector<DisplayLineDraw> displayLineDraws;
 int pixelRgb = 0;
 std::string serialText;
 std::deque<char> serialInput;
@@ -151,6 +155,10 @@ struct U8G2_SH1106_128X64_NONAME_F_HW_I2C {
     assert(testCore == 0);
     displayText.emplace_back(y, text);
     displayTextDraws.push_back({x, y, font, color, text});
+  }
+  void drawLine(int x1, int y1, int x2, int y2) {
+    assert(testCore == 0);
+    displayLineDraws.push_back({x1, y1, x2, y2, color});
   }
   void drawHLine(int x, int y, int w) {
     displayHorizontalLines++;
@@ -2746,6 +2754,30 @@ void testPracticeDisplay() {
       assert(draw.y >= 0 && draw.y + height <= 64);
     }
   };
+
+  displayTextDraws.clear();
+  displayLineDraws.clear();
+  drawPractice("4X0OBC", "4X0O0C", "CHECK COPY", true, false);
+  assert(hasDraw(34, 0, u8g2_font_10x20_tf, 1, "0"));
+  assert(hasDraw(51, 0, u8g2_font_10x20_tf, 1, "O"));
+  assert(hasDraw(34, 22, u8g2_font_10x20_tf, 1, "0"));
+  assert(hasDraw(68, 22, u8g2_font_10x20_tf, 0, "0"));
+  assert(displayLineDraws.size() == 3);
+  assert(displayLineDraws[0].x1 == 36 && displayLineDraws[0].y1 == 13 &&
+         displayLineDraws[0].x2 == 41 && displayLineDraws[0].y2 == 5 && displayLineDraws[0].color == 1);
+  assert(displayLineDraws[1].x1 == 36 && displayLineDraws[1].y1 == 35 &&
+         displayLineDraws[1].x2 == 41 && displayLineDraws[1].y2 == 27 && displayLineDraws[1].color == 1);
+  assert(displayLineDraws[2].x1 == 70 && displayLineDraws[2].y1 == 35 &&
+         displayLineDraws[2].x2 == 75 && displayLineDraws[2].y2 == 27 && displayLineDraws[2].color == 0);
+  checkBounds();
+
+  displayLineDraws.clear();
+  drawPractice("4X0ABC/P", "4X0ABC/P00", "CHECK COPY", true, true);
+  assert(displayLineDraws.size() == 3);
+  assert(displayLineDraws[0].x1 == 28 && displayLineDraws[0].y1 == 13);
+  assert(displayLineDraws[1].x1 == 28 && displayLineDraws[1].y1 == 35);
+  assert(displayLineDraws[2].x1 == 106 && displayLineDraws[2].y1 == 35 &&
+         displayLineDraws[2].color == 0);
 
   displayTextDraws.clear();
   drawPractice("SM5ABC", "SX", "SENDING", false, false);
