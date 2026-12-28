@@ -830,7 +830,7 @@ void testHelpCommand() {
                             "H .... Home", "E . End", "X -..- Delete", "T - Tab",
                             "N -. Enter", "C -.-. Toggle CTRL mode",
                             "Q --.- Paddle +5 WPM", "S ... Paddle -5 WPM",
-                            "F ..-. Sidetone: F resets to 1175 Hz; F2-F30 sets 200-3000 Hz",
+                            "F ..-. Sidetone: F resets to 600 Hz; F2-F30 sets 200-3000 Hz",
                             "G --. Toggle gaming mode", "? ..--.. Help"};
   for (const char* command : commands) {
     assert(helpText.find(std::string(command) + "\n") != std::string::npos);
@@ -1349,10 +1349,10 @@ void testToneCommands() {
   const unsigned long unit = 80000;
   keyCharacter("-.-.-", unit);
   keyCharacter("..-.", unit);
-  assert(enteringTone && !sounding && toneHz == 1175);
+  assert(enteringTone && !sounding && toneHz == 600);
   keyCharacter(".----", unit);
   keyCharacter("..---", unit);
-  assert(enteringTone && toneHz == 1175 && reports.empty());
+  assert(enteringTone && toneHz == 600 && reports.empty());
   testTime = lastEdgeUs + (unsigned long)(5 * ditUs) + 1;
   loop1();
   assert(!enteringTone && toneHz == 1200 && soundingHz == 1200);
@@ -1373,7 +1373,7 @@ void testToneCommands() {
   decode("..-.");
   testTime = lastEdgeUs + (unsigned long)(5 * ditUs) + 1;
   loop1();
-  assert(toneHz == 1175 && soundingHz == 1175);
+  assert(toneHz == 600 && soundingHz == 600);
 
   struct ToneCase {
     const char* first;
@@ -1445,7 +1445,7 @@ void testToneCommands() {
   timingOutput.clear();
   loop1();
   assert(timingOutput.size() >= 2 && timingOutput[0] == 'K' && timingOutput[1] == 'T');
-  assert(toneHz == 1175 && soundingHz == 1175 && outputDropped.load() == 1);
+  assert(toneHz == 600 && soundingHz == 600 && outputDropped.load() == 1);
 }
 
 void testCtrlMode() {
