@@ -2763,20 +2763,20 @@ void testPracticeDisplay() {
   assert(hasDraw(34, 22, u8g2_font_10x20_tf, 1, "0"));
   assert(hasDraw(68, 22, u8g2_font_10x20_tf, 0, "0"));
   assert(displayLineDraws.size() == 3);
-  assert(displayLineDraws[0].x1 == 36 && displayLineDraws[0].y1 == 13 &&
+  assert(displayLineDraws[0].x1 == 36 && displayLineDraws[0].y1 == 11 &&
          displayLineDraws[0].x2 == 41 && displayLineDraws[0].y2 == 5 && displayLineDraws[0].color == 1);
-  assert(displayLineDraws[1].x1 == 36 && displayLineDraws[1].y1 == 35 &&
+  assert(displayLineDraws[1].x1 == 36 && displayLineDraws[1].y1 == 33 &&
          displayLineDraws[1].x2 == 41 && displayLineDraws[1].y2 == 27 && displayLineDraws[1].color == 1);
-  assert(displayLineDraws[2].x1 == 70 && displayLineDraws[2].y1 == 35 &&
+  assert(displayLineDraws[2].x1 == 70 && displayLineDraws[2].y1 == 33 &&
          displayLineDraws[2].x2 == 75 && displayLineDraws[2].y2 == 27 && displayLineDraws[2].color == 0);
   checkBounds();
 
   displayLineDraws.clear();
   drawPractice("4X0ABC/P", "4X0ABC/P00", "CHECK COPY", true, true);
   assert(displayLineDraws.size() == 3);
-  assert(displayLineDraws[0].x1 == 28 && displayLineDraws[0].y1 == 13);
-  assert(displayLineDraws[1].x1 == 28 && displayLineDraws[1].y1 == 35);
-  assert(displayLineDraws[2].x1 == 106 && displayLineDraws[2].y1 == 35 &&
+  assert(displayLineDraws[0].x1 == 28 && displayLineDraws[0].y1 == 11);
+  assert(displayLineDraws[1].x1 == 28 && displayLineDraws[1].y1 == 33);
+  assert(displayLineDraws[2].x1 == 106 && displayLineDraws[2].y1 == 33 &&
          displayLineDraws[2].color == 0);
 
   displayTextDraws.clear();
