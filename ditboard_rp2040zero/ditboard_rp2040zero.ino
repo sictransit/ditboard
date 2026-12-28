@@ -59,7 +59,7 @@ const uint16_t DEFAULT_TONE_HZ = 600;
 const unsigned int MIN_TONE_UNITS = 2, MAX_TONE_UNITS = 30;
 const unsigned long DEBOUNCE_US = 3000;       // lockout after an accepted edge (see loop1())
 const uint8_t* const KEYBOARD_LAYOUT = KeyboardLayout_sv_SE; // match the host; use KeyboardLayout_en_US for US
-const char* const FIRMWARE_VERSION = "1.2.2";
+const char* const FIRMWARE_VERSION = "1.2.3";
 
 Adafruit_NeoPixel pixel(1, PIXEL_PIN, NEO_RGB + NEO_KHZ800);
 
@@ -820,6 +820,14 @@ void drawIdle() {
   idleScreen = true;
 }
 
+void drawPracticeChar(int x, int y, char character) {
+  char text[] = {character, 0};
+  u8g2.drawStr(x, y, text);
+  if (character == '0') {
+    u8g2.drawBox(x + 4, y + 6, 2, 3);
+  }
+}
+
 void drawPractice(const char* target, const char* attempt, const char* feedback,
                   bool finished, bool overflow) {
   const int attemptY = 22;
@@ -830,21 +838,19 @@ void drawPractice(const char* target, const char* attempt, const char* feedback,
   u8g2.clearBuffer();
   u8g2.setFont(u8g2_font_10x20_tf);
   for (int i = 0; i < targetLength; i++) {
-    char text[] = {target[i], 0};
-    u8g2.drawStr(i * slotWidth, 0, text);
+    drawPracticeChar(i * slotWidth, 0, target[i]);
   }
   // The attempt uses the same font and slots, directly below the target character.
   for (int i = 0; i < visibleSlots && (i < attemptLength || (finished && i < targetLength)); i++) {
     int x = i * slotWidth;
     bool missing = i >= attemptLength;
     bool mismatch = missing || i >= targetLength || attempt[i] != target[i];
-    char text[] = {missing ? '-' : attempt[i], 0};
     if (mismatch) {
       int boxX = x > 1 ? x - 2 : 0;
       u8g2.drawBox(boxX, attemptY, x + 12 - boxX, 20);
       u8g2.setDrawColor(0);
     }
-    u8g2.drawStr(x, attemptY, text);
+    drawPracticeChar(x, attemptY, missing ? '-' : attempt[i]);
     u8g2.setDrawColor(1);
   }
   if (overflow || attemptLength > visibleSlots) {

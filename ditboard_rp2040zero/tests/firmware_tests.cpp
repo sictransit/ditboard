@@ -27,6 +27,10 @@ struct DisplayTextDraw {
   std::string text;
 };
 std::vector<DisplayTextDraw> displayTextDraws;
+struct DisplayBoxDraw {
+  int x, y, width, height, color;
+};
+std::vector<DisplayBoxDraw> displayBoxDraws;
 int pixelRgb = 0;
 std::string serialText;
 std::deque<char> serialInput;
@@ -141,6 +145,7 @@ struct U8G2_SH1106_128X64_NONAME_F_HW_I2C {
     }
   }
   void drawBox(int x, int y, int w, int h) {
+    displayBoxDraws.push_back({x, y, w, h, color});
     for (int dx = 0; dx < w; dx++) {
       for (int dy = 0; dy < h; dy++) {
         pixel(x + dx, y + dy);
@@ -2746,6 +2751,33 @@ void testPracticeDisplay() {
       assert(draw.y >= 0 && draw.y + height <= 64);
     }
   };
+
+  auto hasBox = [](int x, int y, int width, int height, int color) {
+    return std::find_if(displayBoxDraws.begin(), displayBoxDraws.end(),
+                        [&](const DisplayBoxDraw& draw) {
+      return draw.x == x && draw.y == y && draw.width == width &&
+             draw.height == height && draw.color == color;
+    }) != displayBoxDraws.end();
+  };
+
+  displayTextDraws.clear();
+  displayBoxDraws.clear();
+  drawPractice("4X0OBC", "4X0O0C", "CHECK COPY", true, false);
+  assert(hasDraw(34, 0, u8g2_font_10x20_tf, 1, "0"));
+  assert(hasDraw(51, 0, u8g2_font_10x20_tf, 1, "O"));
+  assert(hasDraw(34, 22, u8g2_font_10x20_tf, 1, "0"));
+  assert(hasDraw(68, 22, u8g2_font_10x20_tf, 0, "0"));
+  assert(hasBox(38, 6, 2, 3, 1));
+  assert(hasBox(38, 28, 2, 3, 1));
+  assert(hasBox(72, 28, 2, 3, 0));
+  assert(hasBox(66, 22, 14, 20, 1));
+  checkBounds();
+
+  displayBoxDraws.clear();
+  drawPractice("4X0ABC/P", "4X0ABC/P00", "CHECK COPY", true, true);
+  assert(hasBox(30, 6, 2, 3, 1));
+  assert(hasBox(30, 28, 2, 3, 1));
+  assert(hasBox(108, 28, 2, 3, 0));
 
   displayTextDraws.clear();
   drawPractice("SM5ABC", "SX", "SENDING", false, false);
