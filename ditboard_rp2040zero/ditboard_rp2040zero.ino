@@ -824,7 +824,7 @@ void drawPracticeChar(int x, int y, char character) {
   char text[] = {character, 0};
   u8g2.drawStr(x, y, text);
   if (character == '0') {
-    u8g2.drawDisc(x + 5, y + 9, 2);
+    u8g2.drawBox(x + 4, y + 6, 2, 3);
   }
 }
 

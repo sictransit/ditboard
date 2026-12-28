@@ -152,7 +152,7 @@ wave is blank before its first recorded edge and after a pause.
 With the keyboard **offline**, send `<CMD>` (`-.-.-`), then `P` (`.--.`) within the usual command
 window. The OLED shows a generated callsign-like target. Send it as one word and pause for more
 than five estimated dits to finish the attempt. Each decoded character appears in the same large type
-directly below its target character. Zeros have a diagonal slash to distinguish them from `O`.
+directly below its target character. Zeros have a centered dot to distinguish them from `O`.
 Inverted characters indicate extra characters; after the
 attempt finishes, inverted `-` marks missing characters. A `+` indicates additional decoded
 characters beyond the display or attempt buffer. The compact `? <BT> <SK>` reminder shows
