@@ -165,6 +165,50 @@ finishes. The display also shows:
 - `COPY OK` for a correct attempt without that timing indication. This does not guarantee perfect timing.
 
 Serial continues to report `CHECK COPY` when the decoded attempt does not match.
+Detailed practice diagnostics are off by default. Send `D` in the Serial monitor to toggle them
+on or off; the firmware confirms the new state. This command works in either keyboard or practice
+mode, but only practice attempts produce diagnostic reports. With diagnostics enabled, each
+completed attempt reports dit and dah counts and average durations in
+microseconds, their approximate ratio, and each recorded mark's duration, classification,
+preceding key-up-to-key-down gap, pre-classification dit estimate, threshold and approximate WPM.
+A mark is a dah when its duration is greater than the threshold. Measurements cover accepted
+characters in the attempt; an automatic correction clears them. The diagnostic records up to 64
+marks and reports truncation; averages still include every mark. Paddle attempts report that timing
+is not measured. Diagnostics use the existing bounded output queue, so an overflow can lose an
+attempt's report.
+
+#### Reading the debug report
+
+All durations are in microseconds (`1,000 µs = 1 ms`).
+
+- `dits` / `dahs` and `avg_us` give the mark counts and average durations for the current attempt.
+  `ratio` is average dah divided by average dit; ideal Morse timing is about 3:1.
+- Each numbered timing mark has its key-down duration (`mark_us`), the key-up-to-key-down pause
+  before it (`gap_before_us`), and the dit estimate used to classify it (`dit_est_us`). A duration
+  over `threshold_us` (twice that estimate) is classified as a dah. `wpm` is calculated from that
+  dit estimate. The estimate is captured before processing the mark, so it can differ from the
+  updated speed shown in the tracker trace.
+- `Speed tracking: marks=... omitted=...` summarizes the tracker decisions shown. The trace is
+  limited to 64 rows; `omitted` counts marks not represented in those rows, including marks already
+  in the rolling window when tracing starts. Those marks can still affect the tracker.
+- Each speed row describes the new `mark_us` and the rolling `window` (up to eight marks).
+  `fit_us` is the dit length of the selected fit; on a `no_fit` result it is the closest rejected
+  trial, chosen by inlier count and then error. `inliers` is how many marks match that trial, and
+  `dits` / `dahs` count how those inliers were interpreted. A valid fit needs at least seven
+  inliers, including at least two dits and two dahs.
+- `candidate_us` is the candidate being confirmed, `confirmations` is progress toward the required
+  three fits, and `fresh` counts new marks since the last confirmation. `trusted_us` is the current
+  dit estimate after handling this mark. Decision labels mean: `filling` (window not full),
+  `confirming` (collecting confirmations), `candidate_changed` (candidate changed enough to restart
+  confirmation), `accepted` (the current mark supported a trusted-speed update), and
+  `new_mark_outlier` (a fit was confirmed but this mark was too far from it to update speed).
+  `no_fit_confidence_retained` means the window did not form a new fit but still agrees with the
+  existing candidate; `no_fit_confidence_reset` means it disagreed and cleared confirmations;
+  plain `no_fit` means there was no fit and no confidence to reset.
+
+The speed trace covers straight-key marks fed to the tracker while debug is enabled, including
+commands and corrected attempts. Gaps do not feed the speed tracker. Turning debug on or entering
+practice can leave earlier marks in its rolling window; their count is reported as omitted.
 
 Timing feedback requires at least four dits and two dahs and compares the attempt's measured mean
 mark lengths; it is not the phase-based Q score. It is an indication, not a diagnosis of individual
@@ -453,10 +497,10 @@ not update speed; inconsistent windows discard confidence without changing the t
 The quality score does not gate adaptation, so a genuine speed change can still be acquired even when
 it initially scores poorly.
 
-An idle gap over four seconds clears pending speed evidence, but retains the trusted speed.
-This uses ten times the longest supported dit, rather than the current dit, so a large slowdown's
-normal character gaps do not continually reset acquisition. Gaps never supply speed samples.
-Repeated single-length marks are ambiguous (slow dits or faster dahs) and cannot establish a new speed.
+Speed evidence and the trusted speed persist across idle gaps, so acquisition can continue over
+multiple short transmissions. Gaps never supply speed samples. After a long pause, existing evidence
+can initially influence the estimate; inconsistent new marks discard confidence. Repeated single-length
+marks are ambiguous (slow dits or faster dahs) and cannot establish a new speed.
 
 ### 9.4 The dit train (keying quality)
 

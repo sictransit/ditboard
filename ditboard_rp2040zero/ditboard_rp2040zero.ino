@@ -37,6 +37,7 @@ std::atomic<bool> outputReady{false};
 std::atomic<unsigned int> outputDropped{0};   // core 1 counts drops, core 0 reports them
 std::atomic<unsigned int> keyboardState{0};
 std::atomic<bool> ctrlMode{false};
+std::atomic<bool> practiceDebugEnabled{false};
 std::atomic<uint8_t> ctrlModifiers{0};        // bit 0 = left Ctrl, bit 1 = right Ctrl
 std::atomic<int> speedDeltaWpm{0};            // core 0 requests, core 1 applies in paddle mode
 std::atomic<unsigned int> practiceState{0};   // odd = active; changes on entry and exit
@@ -59,7 +60,7 @@ const uint16_t DEFAULT_TONE_HZ = 600;
 const unsigned int MIN_TONE_UNITS = 2, MAX_TONE_UNITS = 30;
 const unsigned long DEBOUNCE_US = 3000;       // lockout after an accepted edge (see loop1())
 const uint8_t* const KEYBOARD_LAYOUT = KeyboardLayout_sv_SE; // match the host; use KeyboardLayout_en_US for US
-const char* const FIRMWARE_VERSION = "1.2.3";
+const char* const FIRMWARE_VERSION = "1.2.4";
 
 Adafruit_NeoPixel pixel(1, PIXEL_PIN, NEO_RGB + NEO_KHZ800);
 
@@ -114,6 +115,10 @@ float practiceDitSum = 0, practiceDahSum = 0;
 int practiceDitCount = 0, practiceDahCount = 0;
 float symbolDitSum = 0, symbolDahSum = 0;
 int symbolDitCount = 0, symbolDahCount = 0;
+PracticeMark practiceMarks[PRACTICE_MARK_CAPACITY], symbolMarks[PRACTICE_MARK_CAPACITY];
+int practiceMarkCount = 0, symbolMarkCount = 0;
+bool practiceMarksTruncated = false, symbolMarksTruncated = false;
+unsigned long practiceMarkGapUs = 0;
 int practicePlaybackPhase = 0; // 0 = idle, 1 = tone, 2 = gap, 3 = initial delay
 bool practicePlaybackWholeTarget = false;
 unsigned long practicePlaybackStartUs = 0, practicePlaybackDitUs = 0;
@@ -128,6 +133,29 @@ const float SPEED_GAIN = 0.20f, SPEED_MAX_STEP = 0.03f;
 unsigned long speedMarks[SPEED_WINDOW];
 int speedHead = 0, speedCount = 0, speedConfirm = 0, speedSinceConfirm = 0;
 float speedCandidate = 80000.0f;
+SpeedTrace speedTrace[SPEED_TRACE_CAPACITY];
+int speedTraceHead = 0, speedTraceCount = 0;
+unsigned int speedTraceOmitted = 0;
+float speedFitUs = 0;
+int speedFitInliers = 0, speedFitDits = 0, speedFitDahs = 0;
+
+void recordSpeedTrace(unsigned long mark, SpeedTraceStatus status) {
+  if (!(practiceSession & 1u) ||
+      !practiceDebugEnabled.load(std::memory_order_acquire)) {
+    return;
+  }
+  speedTrace[speedTraceHead] = {
+      (uint32_t)mark, speedFitUs, speedCandidate, ditUs,
+      (uint8_t)speedCount, (uint8_t)speedFitInliers, (uint8_t)speedFitDits,
+      (uint8_t)speedFitDahs, (uint8_t)speedConfirm, (uint8_t)speedSinceConfirm, status
+  };
+  speedTraceHead = (speedTraceHead + 1) % SPEED_TRACE_CAPACITY;
+  if (speedTraceCount < SPEED_TRACE_CAPACITY) {
+    speedTraceCount++;
+  } else {
+    speedTraceOmitted++;
+  }
+}
 
 void resetSpeedEvidence() {
   speedHead = speedCount = speedConfirm = speedSinceConfirm = 0;
@@ -154,6 +182,11 @@ float normalizedSpeedMark(unsigned long markUs, float trialDitUs) {
 bool fitSpeedWindow(float& candidate) {
   int bestCount = 0;
   float bestError = 1e9f;
+  int diagnosticCount = -1;
+  float diagnosticError = 1e9f, diagnosticUs = 0;
+  int diagnosticDits = 0, diagnosticDahs = 0;
+  speedFitUs = 0;
+  speedFitInliers = speedFitDits = speedFitDahs = 0;
   for (int i = 0; i < SPEED_WINDOW; i++) {
     for (int ticks = 1; ticks <= 3; ticks += 2) {
       float trialDitUs = (float)speedMarks[i] / ticks;
@@ -194,6 +227,13 @@ bool fitSpeedWindow(float& candidate) {
           error += residual;
         }
       }
+      if (inliers > diagnosticCount || (inliers == diagnosticCount && error < diagnosticError)) {
+        diagnosticCount = inliers;
+        diagnosticError = error;
+        diagnosticUs = trialDitUs;
+        diagnosticDits = dits;
+        diagnosticDahs = dahs;
+      }
       if (inliers < SPEED_INLIERS || dits < 2 || dahs < 2) {
         continue;
       }
@@ -201,8 +241,18 @@ bool fitSpeedWindow(float& candidate) {
         bestCount = inliers;
         bestError = error;
         candidate = inlierSum / inliers;
+        speedFitUs = candidate;
+        speedFitInliers = inliers;
+        speedFitDits = dits;
+        speedFitDahs = dahs;
       }
     }
+  }
+  if (!bestCount && diagnosticCount >= 0) {
+    speedFitUs = diagnosticUs;
+    speedFitInliers = diagnosticCount;
+    speedFitDits = diagnosticDits;
+    speedFitDahs = diagnosticDahs;
   }
   return bestCount > 0;
 }
@@ -258,6 +308,9 @@ void adaptSpeed(unsigned long mark) {
     speedCount++;
   }
   if (speedCount < SPEED_WINDOW) {
+    speedFitUs = 0;
+    speedFitInliers = speedFitDits = speedFitDahs = 0;
+    recordSpeedTrace(mark, SPEED_FILLING);
     return;
   }
   if (speedSinceConfirm < SPEED_WINDOW) {
@@ -267,14 +320,24 @@ void adaptSpeed(unsigned long mark) {
   float candidate = ditUs;
   if (!fitSpeedWindow(candidate)) {
     if (!speedConfirm || !speedWindowMatchesCandidate()) {
+      bool hadConfidence = speedConfirm != 0;
       speedConfirm = speedSinceConfirm = 0;
+      recordSpeedTrace(mark, hadConfidence ? SPEED_NO_FIT_RESET : SPEED_NO_FIT);
+    } else {
+      recordSpeedTrace(mark, SPEED_NO_FIT_RETAINED);
     }
     return;
   }
+  bool candidateChanged = speedConfirm &&
+      fabsf(candidate - speedCandidate) > SPEED_CANDIDATE_TOLERANCE * speedCandidate;
   if (!confirmSpeedCandidate(candidate)) {
+    recordSpeedTrace(mark, candidateChanged ? SPEED_CANDIDATE_RESTART : SPEED_CONFIRMING);
     return;
   }
+  bool markInlier = fabsf(normalizedSpeedMark(mark, candidate) - candidate) <=
+                    SPEED_TOLERANCE * candidate;
   updateTrustedSpeed(mark, candidate);
+  recordSpeedTrace(mark, markInlier ? SPEED_UPDATED : SPEED_MARK_OUTLIER);
 }
 
 // ---- keying quality: the dit-train reference ----
@@ -513,6 +576,8 @@ void resetPracticeAttempt() {
   practiceOverflow = practiceFinished = false;
   practiceDitSum = practiceDahSum = 0;
   practiceDitCount = practiceDahCount = 0;
+  practiceMarkCount = 0;
+  practiceMarksTruncated = false;
 }
 
 uint32_t nextPracticeRandom() {
@@ -522,7 +587,7 @@ uint32_t nextPracticeRandom() {
   return practiceRandom;
 }
 
-bool postPractice(const char* feedback) {
+bool postPractice(const char* feedback, bool diagnostics) {
   OutputEvent event{};
   event.practice = true;
   event.practiceFinished = practiceFinished;
@@ -532,7 +597,33 @@ bool postPractice(const char* feedback) {
   snprintf(event.practiceTarget, sizeof event.practiceTarget, "%s", practiceTarget);
   snprintf(event.practiceAttempt, sizeof event.practiceAttempt, "%s", practiceAttempt);
   snprintf(event.practiceFeedback, sizeof event.practiceFeedback, "%s", feedback);
-  return postEvent(event);
+  diagnostics = diagnostics && practiceDebugEnabled.load(std::memory_order_acquire);
+  if (diagnostics) {
+    event.practiceDiagnostics = true;
+    event.practicePaddle = paddleMode;
+    event.practiceDitSum = practiceDitSum;
+    event.practiceDahSum = practiceDahSum;
+    event.practiceDitCount = practiceDitCount;
+    event.practiceDahCount = practiceDahCount;
+    event.practiceMarkCount = practiceMarkCount;
+    event.practiceMarksTruncated = practiceMarksTruncated;
+    for (int i = 0; i < practiceMarkCount; i++) {
+      event.practiceMarks[i] = practiceMarks[i];
+    }
+    event.speedTraceCount = speedTraceCount;
+    event.speedTraceOmitted = speedTraceOmitted;
+    for (int i = 0; i < speedTraceCount; i++) {
+      int index = (speedTraceHead + SPEED_TRACE_CAPACITY - speedTraceCount + i) %
+                  SPEED_TRACE_CAPACITY;
+      event.speedTrace[i] = speedTrace[index];
+    }
+  }
+  bool posted = postEvent(event);
+  if (posted && diagnostics) {
+    speedTraceHead = speedTraceCount = 0;
+    speedTraceOmitted = 0;
+  }
+  return posted;
 }
 
 const char* practicePatternFor(char c) {
@@ -555,12 +646,12 @@ void stopPracticePlayback() {
 void startPracticePlayback(bool wholeTarget, char correctedChar) {
   stopPracticePlayback();
   resetPracticeAttempt();
-  postPractice("LISTENING");
+  postPractice("LISTENING", false);
   practicePlaybackWholeTarget = wholeTarget;
   practicePlaybackChar = practicePlaybackElement = 0;
   practicePlaybackPattern = practicePatternFor(wholeTarget ? practiceTarget[0] : correctedChar);
   if (!practicePlaybackPattern) {
-    postPractice("PLAYBACK ERROR");
+    postPractice("PLAYBACK ERROR", false);
     return;
   }
   if (commandAckPhase == 1) {
@@ -604,13 +695,13 @@ void servicePracticePlayback(unsigned long nowUs) {
     if (!practicePlaybackWholeTarget || !practiceTarget[practicePlaybackChar]) {
       practicePlaybackPhase = 0;
       practicePlaybackPattern = nullptr;
-      postPractice("SEND CALL");
+      postPractice("SEND CALL", false);
       return;
     }
     practicePlaybackPattern = practicePatternFor(practiceTarget[practicePlaybackChar]);
     if (!practicePlaybackPattern) {
       practicePlaybackPhase = 0;
-      postPractice("PLAYBACK ERROR");
+      postPractice("PLAYBACK ERROR", false);
       return;
     }
     practicePlaybackElement = 0;
@@ -621,6 +712,9 @@ void servicePracticePlayback(unsigned long nowUs) {
 void startPractice() {
   stopPracticePlayback();
   if (!practiceActive(practiceSession)) {
+    speedTraceHead = speedTraceCount = 0;
+    speedTraceOmitted = practiceDebugEnabled.load(std::memory_order_acquire) ?
+                        (unsigned int)speedCount : 0;
     practiceSession++;
     practiceState.store(practiceSession, std::memory_order_release);
     consecutiveOfflineVs = 0;
@@ -643,7 +737,7 @@ void startPractice() {
     snprintf(practiceTarget + length, sizeof practiceTarget - length, "/%c", suffixChar);
   }
   resetPracticeAttempt();
-  postPractice("SEND CALL");
+  postPractice("SEND CALL", false);
 }
 
 void finishPracticeAttempt(unsigned long nowUs) {
@@ -663,7 +757,7 @@ void finishPracticeAttempt(unsigned long nowUs) {
   practiceFlash = strcmp(feedback, "CHECK COPY") ? 1 : 2;
   practiceFlashStartUs = nowUs;
   updatePixel(practiceFlashStartUs, true);
-  postPractice(feedback);
+  postPractice(feedback, true);
 }
 
 bool addPracticeSymbol(const char* text) {
@@ -688,7 +782,15 @@ bool addPracticeSymbol(const char* text) {
   practiceDahSum += symbolDahSum;
   practiceDitCount += symbolDitCount;
   practiceDahCount += symbolDahCount;
-  postPractice(practiceOverflow ? "TOO LONG" : "SENDING");
+  for (int i = 0; i < symbolMarkCount; i++) {
+    if (practiceMarkCount < PRACTICE_MARK_CAPACITY) {
+      practiceMarks[practiceMarkCount++] = symbolMarks[i];
+    } else {
+      practiceMarksTruncated = true;
+    }
+  }
+  practiceMarksTruncated |= symbolMarksTruncated;
+  postPractice(practiceOverflow ? "TOO LONG" : "SENDING", false);
   return false;
 }
 
@@ -1382,7 +1484,7 @@ void publishDecodedSymbol(const char* text, bool printable, bool recognized) {
       awaitingCommandSelector = false;
       special = true;
       if (practiceActive(practiceSession)) {
-        postPractice("USE BT OR SK");
+        postPractice("USE BT OR SK", false);
         startCommandAck(false);
       } else if (!strcmp(text, "P")) {
         if (keyboardOnline(keyboardEpoch)) {
@@ -1429,6 +1531,8 @@ void flushChar() {
   symbolLength = 0;
   symbolDitSum = symbolDahSum = 0;
   symbolDitCount = symbolDahCount = 0;
+  symbolMarkCount = 0;
+  symbolMarksTruncated = false;
 }
 
 void setup() {
@@ -1489,28 +1593,119 @@ void processOutputText(const char* text, bool command, bool usb, unsigned int ev
   drawStatus();
 }
 
-// Debug: with SCREENSHOT_DUMP defined, sending 'S' over Serial prints the frame buffer as
-// hex ("SCREEN" + 8 lines of 128 bytes, one per page); tools/oled_dump.py turns it into a PNG.
+// With SCREENSHOT_DUMP defined, sending 'S' prints the frame buffer as hex.
 #ifdef SCREENSHOT_DUMP
-void serviceScreenshot() {
-  if (Serial.available() && Serial.read() == 'S') {
-    const uint8_t* buf = u8g2.getBufferPtr();
-    Serial.println("\nSCREEN");
-    for (int p = 0; p < 8; p++) {
-      for (int x = 0; x < 128; x++) {
-        Serial.printf("%02x", buf[p * 128 + x]);
-      }
-      Serial.println();
+void printScreenshot() {
+  const uint8_t* buf = u8g2.getBufferPtr();
+  Serial.println("\nSCREEN");
+  for (int p = 0; p < 8; p++) {
+    for (int x = 0; x < 128; x++) {
+      Serial.printf("%02x", buf[p * 128 + x]);
     }
-    Serial.println("END");
+    Serial.println();
   }
+  Serial.println("END");
 }
 #endif
 
-void loop() {
+void serviceSerialCommands() {
+  while (Serial.available()) {
+    int input = Serial.read();
+    if (input == 'D') {
+      bool enabled = !practiceDebugEnabled.load(std::memory_order_relaxed);
+      practiceDebugEnabled.store(enabled, std::memory_order_release);
+      if (enabled) {
+        speedTraceHead = speedTraceCount = 0;
+        speedTraceOmitted = (unsigned int)speedCount;
+        practiceMarksTruncated = practiceDitCount + practiceDahCount > 0 ||
+                                 symbolMarkCount > 0;
+        symbolMarkCount = 0;
+        symbolMarksTruncated = false;
+      } else {
+        speedTraceHead = speedTraceCount = 0;
+        speedTraceOmitted = 0;
+        practiceMarkCount = 0;
+        practiceMarksTruncated = false;
+        symbolMarkCount = 0;
+        symbolMarksTruncated = false;
+      }
+      Serial.println(enabled ? "Practice debug ON" : "Practice debug OFF");
+    }
 #ifdef SCREENSHOT_DUMP
-  serviceScreenshot();
+    else if (input == 'S') {
+      printScreenshot();
+    }
 #endif
+  }
+}
+
+void printPracticeDiagnostics(const OutputEvent& event) {
+  if (event.practicePaddle) {
+    Serial.print("\nPractice timing: paddle marks are not measured");
+    return;
+  }
+  char line[160];
+  unsigned long ditAverage = event.practiceDitCount ?
+      (unsigned long)(event.practiceDitSum / event.practiceDitCount) : 0;
+  unsigned long dahAverage = event.practiceDahCount ?
+      (unsigned long)(event.practiceDahSum / event.practiceDahCount) : 0;
+  snprintf(line, sizeof line, "\nPractice timing: dits=%d avg_us=%lu dahs=%d avg_us=%lu",
+           event.practiceDitCount, ditAverage, event.practiceDahCount, dahAverage);
+  Serial.print(line);
+  if (event.practiceDitCount && event.practiceDahCount && event.practiceDitSum > 0) {
+    float ratio = (event.practiceDahSum / event.practiceDahCount) /
+                  (event.practiceDitSum / event.practiceDitCount);
+    unsigned long ratioMilli = (unsigned long)(ratio * 1000);
+    snprintf(line, sizeof line, " ratio~%lu.%03lu", ratioMilli / 1000, ratioMilli % 1000);
+    Serial.print(line);
+  } else {
+    Serial.print(" ratio=n/a");
+  }
+  for (int i = 0; i < event.practiceMarkCount; i++) {
+    const PracticeMark& mark = event.practiceMarks[i];
+    bool dah = mark.durationUs > 2 * mark.ditUs;
+    unsigned long wpmTenths = (unsigned long)(12000000.0f / mark.ditUs);
+    snprintf(line, sizeof line,
+             "\n  %d: %s mark_us=%lu gap_before_us=%lu dit_est_us=%lu threshold_us=%lu wpm~%lu.%lu",
+             i + 1, dah ? "dah" : "dit", (unsigned long)mark.durationUs,
+             (unsigned long)mark.gapBeforeUs,
+             (unsigned long)mark.ditUs, (unsigned long)(2 * mark.ditUs),
+             wpmTenths / 10, wpmTenths % 10);
+    Serial.print(line);
+  }
+  if (event.practiceMarksTruncated) {
+    Serial.print("\n  Further marks omitted; averages include all marks");
+  }
+  snprintf(line, sizeof line, "\nSpeed tracking: marks=%d omitted=%u", event.speedTraceCount,
+           event.speedTraceOmitted);
+  Serial.print(line);
+  for (int i = 0; i < event.speedTraceCount; i++) {
+    const SpeedTrace& trace = event.speedTrace[i];
+    const char* status = "unknown";
+    switch (trace.status) {
+      case SPEED_FILLING: status = "filling"; break;
+      case SPEED_NO_FIT: status = "no_fit"; break;
+      case SPEED_NO_FIT_RETAINED: status = "no_fit_confidence_retained"; break;
+      case SPEED_NO_FIT_RESET: status = "no_fit_confidence_reset"; break;
+      case SPEED_CONFIRMING: status = "confirming"; break;
+      case SPEED_CANDIDATE_RESTART: status = "candidate_changed"; break;
+      case SPEED_UPDATED: status = "accepted"; break;
+      case SPEED_MARK_OUTLIER: status = "new_mark_outlier"; break;
+    }
+    snprintf(line, sizeof line,
+             "\n  %d: mark_us=%lu window=%u fit_us=%lu inliers=%u dits=%u dahs=%u"
+             " candidate_us=%lu confirmations=%u fresh=%u trusted_us=%lu %s",
+             i + 1, (unsigned long)trace.markUs, (unsigned int)trace.windowCount,
+             (unsigned long)trace.fitUs, (unsigned int)trace.inliers,
+             (unsigned int)trace.dits, (unsigned int)trace.dahs,
+             (unsigned long)trace.candidateUs, (unsigned int)trace.confirmations,
+             (unsigned int)trace.freshMarks, (unsigned long)trace.trustedUs, status);
+    Serial.print(line);
+  }
+}
+
+void loop() {
+  serviceSerialCommands();
   syncKeyboardState();
   unsigned int currentPractice = practiceState.load(std::memory_order_acquire);
   if (currentPractice != displayPracticeState) {
@@ -1538,6 +1733,9 @@ void loop() {
         Serial.print(event.practiceAttempt);
         Serial.print(" / ");
         Serial.print(event.practiceFeedback);
+        if (event.practiceDiagnostics) {
+          printPracticeDiagnostics(event);
+        }
       }
     } else {
       processOutputText(event.text, event.command, event.usb, event.keyboardEpoch,
@@ -1610,6 +1808,10 @@ void updateCtrlModifiers(bool straightKeyDown) {
 // mark. gapUs is the time since the preceding release (or startup). The caller
 // updates lastKeyLevel and lastEdgeUs after this function returns.
 void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
+  if (practiceActive(practiceSession) && !paddleMode &&
+      practiceDebugEnabled.load(std::memory_order_acquire)) {
+    practiceMarkGapUs = gapUs;
+  }
   // Signal the edge before feedback or scoring; a new mark interrupts playback.
   setKeyDownOutput(true);
   commandAckPhase = 0;
@@ -1630,9 +1832,7 @@ void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
       awaitingCommandSelector = false;
     }
   }
-  // Speed evidence uses the longest supported dit, so normal gaps during a
-  // slowdown do not repeatedly reset acquisition.
-  if (!haveAnchor || gapUs > PAUSE_DITS * SPEED_MAX_DIT) {
+  if (!haveAnchor) {
     resetSpeedEvidence();
   }
   if (!haveAnchor || wordGap) {
@@ -1661,6 +1861,15 @@ void handleKeyRelease(unsigned long nowUs, unsigned long markUs) {
   anchorDown = false;
   bool dah = paddleMode ? paddleDah : markUs > 2 * ditUs;
   if (practiceActive(practiceSession) && !paddleMode) {
+    if (practiceDebugEnabled.load(std::memory_order_acquire)) {
+      if (symbolMarkCount < PRACTICE_MARK_CAPACITY) {
+        symbolMarks[symbolMarkCount++] = {
+            (uint32_t)markUs, (uint32_t)practiceMarkGapUs, ditUs
+        };
+      } else {
+        symbolMarksTruncated = true;
+      }
+    }
     if (dah) {
       symbolDahSum += markUs;
       symbolDahCount++;
