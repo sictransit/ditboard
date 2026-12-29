@@ -117,6 +117,7 @@ int symbolDitCount = 0, symbolDahCount = 0;
 PracticeMark practiceMarks[PRACTICE_MARK_CAPACITY], symbolMarks[PRACTICE_MARK_CAPACITY];
 int practiceMarkCount = 0, symbolMarkCount = 0;
 bool practiceMarksTruncated = false, symbolMarksTruncated = false;
+unsigned long practiceMarkGapUs = 0;
 int practicePlaybackPhase = 0; // 0 = idle, 1 = tone, 2 = gap, 3 = initial delay
 bool practicePlaybackWholeTarget = false;
 unsigned long practicePlaybackStartUs = 0, practicePlaybackDitUs = 0;
@@ -1562,8 +1563,9 @@ void printPracticeDiagnostics(const OutputEvent& event) {
     bool dah = mark.durationUs > 2 * mark.ditUs;
     unsigned long wpmTenths = (unsigned long)(12000000.0f / mark.ditUs);
     snprintf(line, sizeof line,
-             "\n  %d: %s mark_us=%lu dit_est_us=%lu threshold_us=%lu wpm~%lu.%lu",
+             "\n  %d: %s mark_us=%lu gap_before_us=%lu dit_est_us=%lu threshold_us=%lu wpm~%lu.%lu",
              i + 1, dah ? "dah" : "dit", (unsigned long)mark.durationUs,
+             (unsigned long)mark.gapBeforeUs,
              (unsigned long)mark.ditUs, (unsigned long)(2 * mark.ditUs),
              wpmTenths / 10, wpmTenths % 10);
     Serial.print(line);
@@ -1679,6 +1681,9 @@ void updateCtrlModifiers(bool straightKeyDown) {
 // mark. gapUs is the time since the preceding release (or startup). The caller
 // updates lastKeyLevel and lastEdgeUs after this function returns.
 void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
+  if (practiceActive(practiceSession) && !paddleMode) {
+    practiceMarkGapUs = gapUs;
+  }
   // Signal the edge before feedback or scoring; a new mark interrupts playback.
   setKeyDownOutput(true);
   commandAckPhase = 0;
@@ -1729,7 +1734,9 @@ void handleKeyRelease(unsigned long nowUs, unsigned long markUs) {
   bool dah = paddleMode ? paddleDah : markUs > 2 * ditUs;
   if (practiceActive(practiceSession) && !paddleMode) {
     if (symbolMarkCount < PRACTICE_MARK_CAPACITY) {
-      symbolMarks[symbolMarkCount++] = {(uint32_t)markUs, ditUs};
+      symbolMarks[symbolMarkCount++] = {
+          (uint32_t)markUs, (uint32_t)practiceMarkGapUs, ditUs
+      };
     } else {
       symbolMarksTruncated = true;
     }

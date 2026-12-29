@@ -20,6 +20,7 @@ const int PRACTICE_MARK_CAPACITY = 64;
 
 struct PracticeMark {
   uint32_t durationUs;
+  uint32_t gapBeforeUs;
   float ditUs;                     // decoder estimate before this mark was classified
 };
 

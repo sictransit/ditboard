@@ -2570,7 +2570,7 @@ void testPracticeDiagnostics() {
   drainOutput();
   assert(serialText.find("Practice timing: dits=1 avg_us=80000 dahs=0 avg_us=0 ratio=n/a") !=
          std::string::npos);
-  assert(serialText.find("1: dit mark_us=80000 dit_est_us=80000 threshold_us=160000 wpm~15.0") !=
+  assert(serialText.find("1: dit mark_us=80000 gap_before_us=80000 dit_est_us=80000 threshold_us=160000 wpm~15.0") !=
          std::string::npos);
 
   resetFixture();
@@ -2588,6 +2588,20 @@ void testPracticeDiagnostics() {
   assert(serialText.find("Practice timing: dits=65 avg_us=80000 dahs=0 avg_us=0 ratio=n/a") !=
          std::string::npos);
   assert(serialText.find("Further marks omitted; averages include all marks") != std::string::npos);
+
+  resetFixture();
+  decode("-.-.-");
+  decode(".--.");
+  drainOutput();
+  strcpy(practiceTarget, "E");
+  practiceCharacter(".", 240000);
+  testTime += 5000000;
+  practiceCharacter("-", 240000);
+  testCore = 1;
+  testTime = lastEdgeUs + (unsigned long)(6 * ditUs);
+  loop1();
+  drainOutput();
+  assert(serialText.find("2: dah mark_us=240000 gap_before_us=5320000") != std::string::npos);
 }
 
 void testCallsignPractice() {
@@ -2612,9 +2626,9 @@ void testCallsignPractice() {
   assert(serialText.find("DAHS SHORT") != std::string::npos);
   assert(serialText.find("Practice timing: dits=5 avg_us=80000 dahs=5 avg_us=192000 ratio~2.400") !=
          std::string::npos);
-  assert(serialText.find("1: dit mark_us=80000 dit_est_us=80000 threshold_us=160000 wpm~15.0") !=
+  assert(serialText.find("1: dit mark_us=80000 gap_before_us=80000 dit_est_us=80000 threshold_us=160000 wpm~15.0") !=
          std::string::npos);
-  assert(serialText.find("5: dah mark_us=192000 dit_est_us=80000 threshold_us=160000 wpm~15.0") !=
+  assert(serialText.find("5: dah mark_us=192000 gap_before_us=80000 dit_est_us=80000 threshold_us=160000 wpm~15.0") !=
          std::string::npos);
   assert(pixelRgb == 0x00ff00);
   testCore = 1;
