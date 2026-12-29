@@ -16,6 +16,12 @@ struct Edge {
 };
 const int EDGE_N = 32;             // more than the ~21 edges in the 21-dit trace window
 const int PRACTICE_CALL_CAPACITY = 10; // eight-character target plus one extra character and terminator
+const int PRACTICE_MARK_CAPACITY = 64;
+
+struct PracticeMark {
+  uint32_t durationUs;
+  float ditUs;                     // decoder estimate before this mark was classified
+};
 
 // ---- bounded core 1 -> core 0 output, including immutable trace snapshots ----
 struct OutputEvent {
@@ -27,6 +33,10 @@ struct OutputEvent {
   bool practiceFinished, practiceOverflow;
   unsigned int practiceSession;
   char practiceTarget[PRACTICE_CALL_CAPACITY], practiceAttempt[PRACTICE_CALL_CAPACITY], practiceFeedback[19];
+  bool practiceDiagnostics, practicePaddle, practiceMarksTruncated;
+  float practiceDitSum, practiceDahSum;
+  int practiceDitCount, practiceDahCount, practiceMarkCount;
+  PracticeMark practiceMarks[PRACTICE_MARK_CAPACITY];
   unsigned int keyboardEpoch;
   float ditUs, phaseErrorDits;
   unsigned long t;

@@ -114,6 +114,9 @@ float practiceDitSum = 0, practiceDahSum = 0;
 int practiceDitCount = 0, practiceDahCount = 0;
 float symbolDitSum = 0, symbolDahSum = 0;
 int symbolDitCount = 0, symbolDahCount = 0;
+PracticeMark practiceMarks[PRACTICE_MARK_CAPACITY], symbolMarks[PRACTICE_MARK_CAPACITY];
+int practiceMarkCount = 0, symbolMarkCount = 0;
+bool practiceMarksTruncated = false, symbolMarksTruncated = false;
 int practicePlaybackPhase = 0; // 0 = idle, 1 = tone, 2 = gap, 3 = initial delay
 bool practicePlaybackWholeTarget = false;
 unsigned long practicePlaybackStartUs = 0, practicePlaybackDitUs = 0;
@@ -513,6 +516,8 @@ void resetPracticeAttempt() {
   practiceOverflow = practiceFinished = false;
   practiceDitSum = practiceDahSum = 0;
   practiceDitCount = practiceDahCount = 0;
+  practiceMarkCount = 0;
+  practiceMarksTruncated = false;
 }
 
 uint32_t nextPracticeRandom() {
@@ -522,7 +527,7 @@ uint32_t nextPracticeRandom() {
   return practiceRandom;
 }
 
-bool postPractice(const char* feedback) {
+bool postPractice(const char* feedback, bool diagnostics) {
   OutputEvent event{};
   event.practice = true;
   event.practiceFinished = practiceFinished;
@@ -532,6 +537,19 @@ bool postPractice(const char* feedback) {
   snprintf(event.practiceTarget, sizeof event.practiceTarget, "%s", practiceTarget);
   snprintf(event.practiceAttempt, sizeof event.practiceAttempt, "%s", practiceAttempt);
   snprintf(event.practiceFeedback, sizeof event.practiceFeedback, "%s", feedback);
+  if (diagnostics) {
+    event.practiceDiagnostics = true;
+    event.practicePaddle = paddleMode;
+    event.practiceDitSum = practiceDitSum;
+    event.practiceDahSum = practiceDahSum;
+    event.practiceDitCount = practiceDitCount;
+    event.practiceDahCount = practiceDahCount;
+    event.practiceMarkCount = practiceMarkCount;
+    event.practiceMarksTruncated = practiceMarksTruncated;
+    for (int i = 0; i < practiceMarkCount; i++) {
+      event.practiceMarks[i] = practiceMarks[i];
+    }
+  }
   return postEvent(event);
 }
 
@@ -555,12 +573,12 @@ void stopPracticePlayback() {
 void startPracticePlayback(bool wholeTarget, char correctedChar) {
   stopPracticePlayback();
   resetPracticeAttempt();
-  postPractice("LISTENING");
+  postPractice("LISTENING", false);
   practicePlaybackWholeTarget = wholeTarget;
   practicePlaybackChar = practicePlaybackElement = 0;
   practicePlaybackPattern = practicePatternFor(wholeTarget ? practiceTarget[0] : correctedChar);
   if (!practicePlaybackPattern) {
-    postPractice("PLAYBACK ERROR");
+    postPractice("PLAYBACK ERROR", false);
     return;
   }
   if (commandAckPhase == 1) {
@@ -604,13 +622,13 @@ void servicePracticePlayback(unsigned long nowUs) {
     if (!practicePlaybackWholeTarget || !practiceTarget[practicePlaybackChar]) {
       practicePlaybackPhase = 0;
       practicePlaybackPattern = nullptr;
-      postPractice("SEND CALL");
+      postPractice("SEND CALL", false);
       return;
     }
     practicePlaybackPattern = practicePatternFor(practiceTarget[practicePlaybackChar]);
     if (!practicePlaybackPattern) {
       practicePlaybackPhase = 0;
-      postPractice("PLAYBACK ERROR");
+      postPractice("PLAYBACK ERROR", false);
       return;
     }
     practicePlaybackElement = 0;
@@ -643,7 +661,7 @@ void startPractice() {
     snprintf(practiceTarget + length, sizeof practiceTarget - length, "/%c", suffixChar);
   }
   resetPracticeAttempt();
-  postPractice("SEND CALL");
+  postPractice("SEND CALL", false);
 }
 
 void finishPracticeAttempt(unsigned long nowUs) {
@@ -663,7 +681,7 @@ void finishPracticeAttempt(unsigned long nowUs) {
   practiceFlash = strcmp(feedback, "CHECK COPY") ? 1 : 2;
   practiceFlashStartUs = nowUs;
   updatePixel(practiceFlashStartUs, true);
-  postPractice(feedback);
+  postPractice(feedback, true);
 }
 
 bool addPracticeSymbol(const char* text) {
@@ -688,7 +706,15 @@ bool addPracticeSymbol(const char* text) {
   practiceDahSum += symbolDahSum;
   practiceDitCount += symbolDitCount;
   practiceDahCount += symbolDahCount;
-  postPractice(practiceOverflow ? "TOO LONG" : "SENDING");
+  for (int i = 0; i < symbolMarkCount; i++) {
+    if (practiceMarkCount < PRACTICE_MARK_CAPACITY) {
+      practiceMarks[practiceMarkCount++] = symbolMarks[i];
+    } else {
+      practiceMarksTruncated = true;
+    }
+  }
+  practiceMarksTruncated |= symbolMarksTruncated;
+  postPractice(practiceOverflow ? "TOO LONG" : "SENDING", false);
   return false;
 }
 
@@ -1382,7 +1408,7 @@ void publishDecodedSymbol(const char* text, bool printable, bool recognized) {
       awaitingCommandSelector = false;
       special = true;
       if (practiceActive(practiceSession)) {
-        postPractice("USE BT OR SK");
+        postPractice("USE BT OR SK", false);
         startCommandAck(false);
       } else if (!strcmp(text, "P")) {
         if (keyboardOnline(keyboardEpoch)) {
@@ -1429,6 +1455,8 @@ void flushChar() {
   symbolLength = 0;
   symbolDitSum = symbolDahSum = 0;
   symbolDitCount = symbolDahCount = 0;
+  symbolMarkCount = 0;
+  symbolMarksTruncated = false;
 }
 
 void setup() {
@@ -1507,6 +1535,44 @@ void serviceScreenshot() {
 }
 #endif
 
+void printPracticeDiagnostics(const OutputEvent& event) {
+  if (event.practicePaddle) {
+    Serial.print("\nPractice timing: paddle marks are not measured");
+    return;
+  }
+  char line[160];
+  unsigned long ditAverage = event.practiceDitCount ?
+      (unsigned long)(event.practiceDitSum / event.practiceDitCount) : 0;
+  unsigned long dahAverage = event.practiceDahCount ?
+      (unsigned long)(event.practiceDahSum / event.practiceDahCount) : 0;
+  snprintf(line, sizeof line, "\nPractice timing: dits=%d avg_us=%lu dahs=%d avg_us=%lu",
+           event.practiceDitCount, ditAverage, event.practiceDahCount, dahAverage);
+  Serial.print(line);
+  if (event.practiceDitCount && event.practiceDahCount && event.practiceDitSum > 0) {
+    float ratio = (event.practiceDahSum / event.practiceDahCount) /
+                  (event.practiceDitSum / event.practiceDitCount);
+    unsigned long ratioMilli = (unsigned long)(ratio * 1000);
+    snprintf(line, sizeof line, " ratio~%lu.%03lu", ratioMilli / 1000, ratioMilli % 1000);
+    Serial.print(line);
+  } else {
+    Serial.print(" ratio=n/a");
+  }
+  for (int i = 0; i < event.practiceMarkCount; i++) {
+    const PracticeMark& mark = event.practiceMarks[i];
+    bool dah = mark.durationUs > 2 * mark.ditUs;
+    unsigned long wpmTenths = (unsigned long)(12000000.0f / mark.ditUs);
+    snprintf(line, sizeof line,
+             "\n  %d: %s mark_us=%lu dit_est_us=%lu threshold_us=%lu wpm~%lu.%lu",
+             i + 1, dah ? "dah" : "dit", (unsigned long)mark.durationUs,
+             (unsigned long)mark.ditUs, (unsigned long)(2 * mark.ditUs),
+             wpmTenths / 10, wpmTenths % 10);
+    Serial.print(line);
+  }
+  if (event.practiceMarksTruncated) {
+    Serial.print("\n  Further marks omitted; averages include all marks");
+  }
+}
+
 void loop() {
 #ifdef SCREENSHOT_DUMP
   serviceScreenshot();
@@ -1538,6 +1604,9 @@ void loop() {
         Serial.print(event.practiceAttempt);
         Serial.print(" / ");
         Serial.print(event.practiceFeedback);
+        if (event.practiceDiagnostics) {
+          printPracticeDiagnostics(event);
+        }
       }
     } else {
       processOutputText(event.text, event.command, event.usb, event.keyboardEpoch,
@@ -1659,6 +1728,11 @@ void handleKeyRelease(unsigned long nowUs, unsigned long markUs) {
   anchorDown = false;
   bool dah = paddleMode ? paddleDah : markUs > 2 * ditUs;
   if (practiceActive(practiceSession) && !paddleMode) {
+    if (symbolMarkCount < PRACTICE_MARK_CAPACITY) {
+      symbolMarks[symbolMarkCount++] = {(uint32_t)markUs, ditUs};
+    } else {
+      symbolMarksTruncated = true;
+    }
     if (dah) {
       symbolDahSum += markUs;
       symbolDahCount++;

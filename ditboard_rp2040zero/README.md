@@ -165,6 +165,13 @@ finishes. The display also shows:
 - `COPY OK` for a correct attempt without that timing indication. This does not guarantee perfect timing.
 
 Serial continues to report `CHECK COPY` when the decoded attempt does not match.
+For each completed attempt, Serial also reports dit and dah counts and average durations in
+microseconds, their approximate ratio, and each recorded mark's duration, classification,
+pre-classification dit estimate, threshold and approximate WPM. A mark is a dah when its duration
+is greater than the threshold. Measurements cover accepted characters in the attempt; an automatic
+correction clears them. The diagnostic records up to 64 marks and reports truncation; averages still
+include every mark. Paddle attempts report that timing is not measured. Diagnostics use the existing
+bounded output queue, so an overflow can lose an attempt's report.
 
 Timing feedback requires at least four dits and two dahs and compares the attempt's measured mean
 mark lengths; it is not the phase-based Q score. It is an indication, not a diagnosis of individual

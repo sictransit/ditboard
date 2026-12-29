@@ -274,6 +274,8 @@ void resetFixture() {
   resetPracticeAttempt();
   symbolDitSum = symbolDahSum = 0;
   symbolDitCount = symbolDahCount = 0;
+  symbolMarkCount = 0;
+  symbolMarksTruncated = false;
   usbEpoch = 0;
   displayResetEpoch = 0;
   reportedOutputDropped = 0;
@@ -2552,6 +2554,42 @@ void testPracticeExtendedCallsign() {
   assert(practiceLength == 0 && !pendingWordSpace);
 }
 
+void testPracticeDiagnostics() {
+  resetFixture();
+  decode("-.-.-");
+  decode(".--.");
+  drainOutput();
+  strcpy(practiceTarget, "E");
+  practiceCharacter(".", 240000);
+  testCore = 1;
+  testTime = lastEdgeUs + (unsigned long)(6 * ditUs);
+  loop1();
+  assert(practiceFinished);
+  resetPracticeAttempt();
+  ditUs = 60000;
+  drainOutput();
+  assert(serialText.find("Practice timing: dits=1 avg_us=80000 dahs=0 avg_us=0 ratio=n/a") !=
+         std::string::npos);
+  assert(serialText.find("1: dit mark_us=80000 dit_est_us=80000 threshold_us=160000 wpm~15.0") !=
+         std::string::npos);
+
+  resetFixture();
+  decode("-.-.-");
+  decode(".--.");
+  drainOutput();
+  strcpy(practiceTarget, "E");
+  for (int i = 0; i < PRACTICE_MARK_CAPACITY + 1; i++) {
+    practiceCharacter(".", 240000);
+  }
+  testCore = 1;
+  testTime = lastEdgeUs + (unsigned long)(6 * ditUs);
+  loop1();
+  drainOutput();
+  assert(serialText.find("Practice timing: dits=65 avg_us=80000 dahs=0 avg_us=0 ratio=n/a") !=
+         std::string::npos);
+  assert(serialText.find("Further marks omitted; averages include all marks") != std::string::npos);
+}
+
 void testCallsignPractice() {
   resetFixture();
   decode("-.-.-");
@@ -2572,6 +2610,12 @@ void testCallsignPractice() {
   drainOutput();
   assert(practiceFinished && std::string(practiceAttempt) == "S1A");
   assert(serialText.find("DAHS SHORT") != std::string::npos);
+  assert(serialText.find("Practice timing: dits=5 avg_us=80000 dahs=5 avg_us=192000 ratio~2.400") !=
+         std::string::npos);
+  assert(serialText.find("1: dit mark_us=80000 dit_est_us=80000 threshold_us=160000 wpm~15.0") !=
+         std::string::npos);
+  assert(serialText.find("5: dah mark_us=192000 dit_est_us=80000 threshold_us=160000 wpm~15.0") !=
+         std::string::npos);
   assert(pixelRgb == 0x00ff00);
   testCore = 1;
   testTime += PRACTICE_FLASH_US + 1;
@@ -2579,6 +2623,7 @@ void testCallsignPractice() {
   assert(pixelRgb == 0 && !pixelOn);
   assert(reports.empty());
 
+  serialText.clear();
   practiceCharacter("...", 240000);
   practiceCharacter(".----", 240000);
   practiceCharacter(".-", 240000);
@@ -2587,6 +2632,8 @@ void testCallsignPractice() {
   loop1();
   drainOutput();
   assert(serialText.find("COPY OK") != std::string::npos);
+  assert(serialText.find("Practice timing: dits=5 avg_us=80000 dahs=5 avg_us=240000 ratio~3.000") !=
+         std::string::npos);
 
   serialText.clear();
   practiceCharacter("...", 304000);
@@ -2657,6 +2704,7 @@ void testCallsignPractice() {
   drainOutput();
   assert(serialText.find("COPY OK") != std::string::npos);
   assert(serialText.find("DAHS SHORT") == std::string::npos);
+  assert(serialText.find("Practice timing: paddle marks are not measured") != std::string::npos);
   paddleMode = false;
   decode("...-.-");
   drainOutput();
@@ -2941,6 +2989,7 @@ int main() {
   testPracticeCorrection();
   testPracticeTargetPrefixes();
   testPracticeExtendedCallsign();
+  testPracticeDiagnostics();
   testCallsignPractice();
   testPracticePixel();
   testPracticePixelTiming();
