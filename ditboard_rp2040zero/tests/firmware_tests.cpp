@@ -268,6 +268,7 @@ void resetFixture() {
   queue_init(&outputQueue, sizeof(OutputEvent), OUTPUT_N);
   outputDropped.store(0);
   keyboardState.store(0);
+  practiceDebugEnabled.store(false);
   practiceState.store(0);
   practiceSession = displayPracticeState = 0;
   speedTraceHead = speedTraceCount = 0;
@@ -362,6 +363,14 @@ void drainOutput() {
     hidReady = true;
     loop();
   }
+}
+
+void sendSerialCommand(char command) {
+  testCore = 0;
+  serialInput.push_back(command);
+  serialInput.push_back('\r');
+  serialInput.push_back('\n');
+  loop();
 }
 
 void resetOnlineFixture() {
@@ -2561,6 +2570,9 @@ void testPracticeDiagnostics() {
   decode("-.-.-");
   decode(".--.");
   drainOutput();
+  sendSerialCommand('D');
+  assert(practiceDebugEnabled.load() &&
+         serialText.find("Practice debug ON") != std::string::npos);
   strcpy(practiceTarget, "E");
   practiceCharacter(".", 240000);
   testCore = 1;
@@ -2579,6 +2591,7 @@ void testPracticeDiagnostics() {
   decode("-.-.-");
   decode(".--.");
   drainOutput();
+  sendSerialCommand('D');
   strcpy(practiceTarget, "E");
   for (int i = 0; i < PRACTICE_MARK_CAPACITY + 1; i++) {
     practiceCharacter(".", 240000);
@@ -2595,6 +2608,7 @@ void testPracticeDiagnostics() {
   decode("-.-.-");
   decode(".--.");
   drainOutput();
+  sendSerialCommand('D');
   strcpy(practiceTarget, "E");
   practiceCharacter(".", 240000);
   testTime += 5000000;
@@ -2606,10 +2620,39 @@ void testPracticeDiagnostics() {
   assert(serialText.find("2: dah mark_us=240000 gap_before_us=5320000") != std::string::npos);
 }
 
+void testPracticeDebugToggle() {
+  resetFixture();
+  assert(!practiceDebugEnabled.load());
+  sendSerialCommand('D');
+  assert(practiceDebugEnabled.load());
+  assert(serialText.find("Practice debug ON") != std::string::npos);
+  decode("...");
+  drainOutput();
+  assert(serialText.find("Practice timing:") == std::string::npos);
+  assert(serialText.find("Speed tracking:") == std::string::npos);
+
+  sendSerialCommand('D');
+  assert(!practiceDebugEnabled.load());
+  assert(serialText.find("Practice debug OFF") != std::string::npos);
+  decode("-.-.-");
+  decode(".--.");
+  drainOutput();
+  strcpy(practiceTarget, "E");
+  practiceCharacter(".", 240000);
+  testCore = 1;
+  testTime = lastEdgeUs + (unsigned long)(6 * ditUs);
+  loop1();
+  drainOutput();
+  assert(serialText.find("Practice timing:") == std::string::npos);
+  assert(serialText.find("Speed tracking:") == std::string::npos);
+}
+
 void testPracticeSpeedTrace() {
   resetFixture();
   startPractice();
   drainOutput();
+  sendSerialCommand('D');
+  assert(practiceDebugEnabled.load());
   testCore = 1;
   feedSpeed(60000, 23);
   assert(speedTraceCount == 23 && speedConfirm == 2 && ditUs == 80000);
@@ -2630,6 +2673,7 @@ void testPracticeSpeedTrace() {
   resetFixture();
   startPractice();
   drainOutput();
+  sendSerialCommand('D');
   testCore = 1;
   for (int i = 0; i < 8; i++) {
     adaptSpeed(80000);
@@ -2644,6 +2688,7 @@ void testPracticeSpeedTrace() {
   resetFixture();
   startPractice();
   drainOutput();
+  sendSerialCommand('D');
   testCore = 1;
   feedSpeed(60000, 8);
   for (int i = 0; i < 8; i++) {
@@ -2658,6 +2703,7 @@ void testPracticeSpeedTrace() {
   resetFixture();
   startPractice();
   drainOutput();
+  sendSerialCommand('D');
   keyCharacter("-...-", 80000);
   assert(speedTraceCount == 5);
   drainOutput();
@@ -2669,6 +2715,7 @@ void testPracticeSpeedTrace() {
   resetFixture();
   startPractice();
   drainOutput();
+  sendSerialCommand('D');
   testCore = 1;
   feedSpeed(60000, SPEED_TRACE_CAPACITY + 1);
   assert(postPractice("TRACE", true));
@@ -2681,6 +2728,8 @@ void testCallsignPractice() {
   decode("-.-.-");
   decode(".--.");
   drainOutput();
+  sendSerialCommand('D');
+  assert(practiceDebugEnabled.load());
   assert((practiceSession & 1) && !(keyboardEpoch & 1));
   assert(strlen(practiceTarget) >= 5 && strlen(practiceTarget) <= 8);
   assert(serialText.find("SEND CALL") != std::string::npos);
@@ -3060,7 +3109,7 @@ int main() {
   u8g2.buffer[0] = 0xa5;
   u8g2.buffer[1023] = 0x7f;
   serialInput.push_back('S');
-  serviceScreenshot();
+  serviceSerialCommands();
   assert(serialText.substr(0, 9) == "\nSCREEN\na");
   assert(serialText.substr(serialText.size() - 7) == "7f\nEND\n");
   assert(serialText.size() == 1 + 7 + 8 * 257 + 4);
@@ -3076,6 +3125,7 @@ int main() {
   testPracticeTargetPrefixes();
   testPracticeExtendedCallsign();
   testPracticeDiagnostics();
+  testPracticeDebugToggle();
   testPracticeSpeedTrace();
   testCallsignPractice();
   testPracticePixel();

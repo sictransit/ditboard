@@ -165,7 +165,10 @@ finishes. The display also shows:
 - `COPY OK` for a correct attempt without that timing indication. This does not guarantee perfect timing.
 
 Serial continues to report `CHECK COPY` when the decoded attempt does not match.
-For each completed attempt, Serial also reports dit and dah counts and average durations in
+Detailed practice diagnostics are off by default. Send `D` in the Serial monitor to toggle them
+on or off; the firmware confirms the new state. This command works in either keyboard or practice
+mode, but only practice attempts produce diagnostic reports. With diagnostics enabled, each
+completed attempt reports dit and dah counts and average durations in
 microseconds, their approximate ratio, and each recorded mark's duration, classification,
 preceding key-up-to-key-down gap, pre-classification dit estimate, threshold and approximate WPM.
 A mark is a dah when its duration is greater than the threshold. Measurements cover accepted
@@ -174,7 +177,7 @@ marks and reports truncation; averages still include every mark. Paddle attempts
 is not measured. Diagnostics use the existing bounded output queue, so an overflow can lose an
 attempt's report.
 
-The serial report also includes up to the latest 64 straight-key marks fed to the speed tracker
+When enabled, the serial report also includes up to the latest 64 straight-key marks fed to the speed tracker
 since the previous report, including commands and corrected attempts. For each, it shows the
 window size, fitted dit, inlier/dit/dah counts, retained candidate, confirmations, fresh marks
 since confirmation, trusted dit and decision. `no_fit` displays the closest rejected trial by

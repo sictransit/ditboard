@@ -37,6 +37,7 @@ std::atomic<bool> outputReady{false};
 std::atomic<unsigned int> outputDropped{0};   // core 1 counts drops, core 0 reports them
 std::atomic<unsigned int> keyboardState{0};
 std::atomic<bool> ctrlMode{false};
+std::atomic<bool> practiceDebugEnabled{false};
 std::atomic<uint8_t> ctrlModifiers{0};        // bit 0 = left Ctrl, bit 1 = right Ctrl
 std::atomic<int> speedDeltaWpm{0};            // core 0 requests, core 1 applies in paddle mode
 std::atomic<unsigned int> practiceState{0};   // odd = active; changes on entry and exit
@@ -139,7 +140,8 @@ float speedFitUs = 0;
 int speedFitInliers = 0, speedFitDits = 0, speedFitDahs = 0;
 
 void recordSpeedTrace(unsigned long mark, SpeedTraceStatus status) {
-  if (!(practiceSession & 1u)) {
+  if (!(practiceSession & 1u) ||
+      !practiceDebugEnabled.load(std::memory_order_acquire)) {
     return;
   }
   speedTrace[speedTraceHead] = {
@@ -595,6 +597,7 @@ bool postPractice(const char* feedback, bool diagnostics) {
   snprintf(event.practiceTarget, sizeof event.practiceTarget, "%s", practiceTarget);
   snprintf(event.practiceAttempt, sizeof event.practiceAttempt, "%s", practiceAttempt);
   snprintf(event.practiceFeedback, sizeof event.practiceFeedback, "%s", feedback);
+  diagnostics = diagnostics && practiceDebugEnabled.load(std::memory_order_acquire);
   if (diagnostics) {
     event.practiceDiagnostics = true;
     event.practicePaddle = paddleMode;
@@ -710,7 +713,8 @@ void startPractice() {
   stopPracticePlayback();
   if (!practiceActive(practiceSession)) {
     speedTraceHead = speedTraceCount = 0;
-    speedTraceOmitted = 0;
+    speedTraceOmitted = practiceDebugEnabled.load(std::memory_order_acquire) ?
+                        (unsigned int)speedCount : 0;
     practiceSession++;
     practiceState.store(practiceSession, std::memory_order_release);
     consecutiveOfflineVs = 0;
@@ -1589,23 +1593,51 @@ void processOutputText(const char* text, bool command, bool usb, unsigned int ev
   drawStatus();
 }
 
-// Debug: with SCREENSHOT_DUMP defined, sending 'S' over Serial prints the frame buffer as
-// hex ("SCREEN" + 8 lines of 128 bytes, one per page); tools/oled_dump.py turns it into a PNG.
+// With SCREENSHOT_DUMP defined, sending 'S' prints the frame buffer as hex.
 #ifdef SCREENSHOT_DUMP
-void serviceScreenshot() {
-  if (Serial.available() && Serial.read() == 'S') {
-    const uint8_t* buf = u8g2.getBufferPtr();
-    Serial.println("\nSCREEN");
-    for (int p = 0; p < 8; p++) {
-      for (int x = 0; x < 128; x++) {
-        Serial.printf("%02x", buf[p * 128 + x]);
-      }
-      Serial.println();
+void printScreenshot() {
+  const uint8_t* buf = u8g2.getBufferPtr();
+  Serial.println("\nSCREEN");
+  for (int p = 0; p < 8; p++) {
+    for (int x = 0; x < 128; x++) {
+      Serial.printf("%02x", buf[p * 128 + x]);
     }
-    Serial.println("END");
+    Serial.println();
   }
+  Serial.println("END");
 }
 #endif
+
+void serviceSerialCommands() {
+  while (Serial.available()) {
+    int input = Serial.read();
+    if (input == 'D') {
+      bool enabled = !practiceDebugEnabled.load(std::memory_order_relaxed);
+      practiceDebugEnabled.store(enabled, std::memory_order_release);
+      if (enabled) {
+        speedTraceHead = speedTraceCount = 0;
+        speedTraceOmitted = (unsigned int)speedCount;
+        practiceMarksTruncated = practiceDitCount + practiceDahCount > 0 ||
+                                 symbolMarkCount > 0;
+        symbolMarkCount = 0;
+        symbolMarksTruncated = false;
+      } else {
+        speedTraceHead = speedTraceCount = 0;
+        speedTraceOmitted = 0;
+        practiceMarkCount = 0;
+        practiceMarksTruncated = false;
+        symbolMarkCount = 0;
+        symbolMarksTruncated = false;
+      }
+      Serial.println(enabled ? "Practice debug ON" : "Practice debug OFF");
+    }
+#ifdef SCREENSHOT_DUMP
+    else if (input == 'S') {
+      printScreenshot();
+    }
+#endif
+  }
+}
 
 void printPracticeDiagnostics(const OutputEvent& event) {
   if (event.practicePaddle) {
@@ -1673,9 +1705,7 @@ void printPracticeDiagnostics(const OutputEvent& event) {
 }
 
 void loop() {
-#ifdef SCREENSHOT_DUMP
-  serviceScreenshot();
-#endif
+  serviceSerialCommands();
   syncKeyboardState();
   unsigned int currentPractice = practiceState.load(std::memory_order_acquire);
   if (currentPractice != displayPracticeState) {
@@ -1778,7 +1808,8 @@ void updateCtrlModifiers(bool straightKeyDown) {
 // mark. gapUs is the time since the preceding release (or startup). The caller
 // updates lastKeyLevel and lastEdgeUs after this function returns.
 void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
-  if (practiceActive(practiceSession) && !paddleMode) {
+  if (practiceActive(practiceSession) && !paddleMode &&
+      practiceDebugEnabled.load(std::memory_order_acquire)) {
     practiceMarkGapUs = gapUs;
   }
   // Signal the edge before feedback or scoring; a new mark interrupts playback.
@@ -1830,12 +1861,14 @@ void handleKeyRelease(unsigned long nowUs, unsigned long markUs) {
   anchorDown = false;
   bool dah = paddleMode ? paddleDah : markUs > 2 * ditUs;
   if (practiceActive(practiceSession) && !paddleMode) {
-    if (symbolMarkCount < PRACTICE_MARK_CAPACITY) {
-      symbolMarks[symbolMarkCount++] = {
-          (uint32_t)markUs, (uint32_t)practiceMarkGapUs, ditUs
-      };
-    } else {
-      symbolMarksTruncated = true;
+    if (practiceDebugEnabled.load(std::memory_order_acquire)) {
+      if (symbolMarkCount < PRACTICE_MARK_CAPACITY) {
+        symbolMarks[symbolMarkCount++] = {
+            (uint32_t)markUs, (uint32_t)practiceMarkGapUs, ditUs
+        };
+      } else {
+        symbolMarksTruncated = true;
+      }
     }
     if (dah) {
       symbolDahSum += markUs;
