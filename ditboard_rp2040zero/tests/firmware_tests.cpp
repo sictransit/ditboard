@@ -535,12 +535,38 @@ void testSpeed() {
   }
 
   resetFixture();
-  feedSpeed(120000, 9);
+  feedSpeed(60000, 9);
   testTime += 5000000;
   testKey = LOW;
   haveAnchor = true;
   loop1();
-  assert(speedCount == 0 && speedConfirm == 0 && ditUs == 80000);
+  assert(speedCount == SPEED_WINDOW && speedConfirm == 1 && ditUs == 80000);
+  testTime += 60000;
+  testKey = HIGH;
+  loop1();
+  feedSpeed(60000, 13);
+  assert(ditUs == 80000);
+  testTime += 5000000;
+  testKey = LOW;
+  loop1();
+  testTime += 60000;
+  testKey = HIGH;
+  loop1();
+  assert(ditUs < 80000);
+
+  resetFixture();
+  feedSpeed(60000, 100);
+  float beforePause = ditUs;
+  testTime += 5000000;
+  testKey = LOW;
+  haveAnchor = true;
+  loop1();
+  testTime += 90000;
+  testKey = HIGH;
+  loop1();
+  assert(ditUs == beforePause);
+  feedSpeed(90000, 100);
+  assert(fabsf(ditUs - 90000) / 90000 < 0.01f);
 
   resetFixture();
   for (int i = 0; i < 80; i++) {

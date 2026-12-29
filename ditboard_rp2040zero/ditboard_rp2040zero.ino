@@ -1630,9 +1630,7 @@ void handleKeyPress(unsigned long nowUs, unsigned long gapUs) {
       awaitingCommandSelector = false;
     }
   }
-  // Speed evidence uses the longest supported dit, so normal gaps during a
-  // slowdown do not repeatedly reset acquisition.
-  if (!haveAnchor || gapUs > PAUSE_DITS * SPEED_MAX_DIT) {
+  if (!haveAnchor) {
     resetSpeedEvidence();
   }
   if (!haveAnchor || wordGap) {

@@ -453,10 +453,10 @@ not update speed; inconsistent windows discard confidence without changing the t
 The quality score does not gate adaptation, so a genuine speed change can still be acquired even when
 it initially scores poorly.
 
-An idle gap over four seconds clears pending speed evidence, but retains the trusted speed.
-This uses ten times the longest supported dit, rather than the current dit, so a large slowdown's
-normal character gaps do not continually reset acquisition. Gaps never supply speed samples.
-Repeated single-length marks are ambiguous (slow dits or faster dahs) and cannot establish a new speed.
+Speed evidence and the trusted speed persist across idle gaps, so acquisition can continue over
+multiple short transmissions. Gaps never supply speed samples. After a long pause, existing evidence
+can initially influence the estimate; inconsistent new marks discard confidence. Repeated single-length
+marks are ambiguous (slow dits or faster dahs) and cannot establish a new speed.
 
 ### 9.4 The dit train (keying quality)
 
