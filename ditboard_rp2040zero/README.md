@@ -174,6 +174,15 @@ marks and reports truncation; averages still include every mark. Paddle attempts
 is not measured. Diagnostics use the existing bounded output queue, so an overflow can lose an
 attempt's report.
 
+The serial report also includes up to the latest 64 straight-key marks fed to the speed tracker
+since the previous report, including commands and corrected attempts. For each, it shows the
+window size, fitted dit, inlier/dit/dah counts, retained candidate, confirmations, fresh marks
+since confirmation, trusted dit and decision. `no_fit` displays the closest rejected trial by
+inlier count (then error); an accepted fit instead displays the selected candidate. A fit requires
+seven inliers including two dits and two dahs. A report names omitted earlier marks if the trace
+overflows. Marks before entering practice can still be in the first fitted windows but are not
+in the trace.
+
 Timing feedback requires at least four dits and two dahs and compares the attempt's measured mean
 mark lengths; it is not the phase-based Q score. It is an indication, not a diagnosis of individual
 marks. Paddle-generated marks are not judged. The decoder still uses the current speed estimate, so

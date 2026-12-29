@@ -24,6 +24,19 @@ struct PracticeMark {
   float ditUs;                     // decoder estimate before this mark was classified
 };
 
+enum SpeedTraceStatus : uint8_t {
+  SPEED_FILLING, SPEED_NO_FIT, SPEED_NO_FIT_RETAINED, SPEED_NO_FIT_RESET,
+  SPEED_CONFIRMING, SPEED_CANDIDATE_RESTART, SPEED_UPDATED, SPEED_MARK_OUTLIER
+};
+
+struct SpeedTrace {
+  uint32_t markUs;
+  float fitUs, candidateUs, trustedUs;
+  uint8_t windowCount, inliers, dits, dahs, confirmations, freshMarks;
+  SpeedTraceStatus status;
+};
+const int SPEED_TRACE_CAPACITY = 64;
+
 // ---- bounded core 1 -> core 0 output, including immutable trace snapshots ----
 struct OutputEvent {
   char text[8];
@@ -38,6 +51,9 @@ struct OutputEvent {
   float practiceDitSum, practiceDahSum;
   int practiceDitCount, practiceDahCount, practiceMarkCount;
   PracticeMark practiceMarks[PRACTICE_MARK_CAPACITY];
+  int speedTraceCount;
+  unsigned int speedTraceOmitted;
+  SpeedTrace speedTrace[SPEED_TRACE_CAPACITY];
   unsigned int keyboardEpoch;
   float ditUs, phaseErrorDits;
   unsigned long t;

@@ -132,6 +132,28 @@ const float SPEED_GAIN = 0.20f, SPEED_MAX_STEP = 0.03f;
 unsigned long speedMarks[SPEED_WINDOW];
 int speedHead = 0, speedCount = 0, speedConfirm = 0, speedSinceConfirm = 0;
 float speedCandidate = 80000.0f;
+SpeedTrace speedTrace[SPEED_TRACE_CAPACITY];
+int speedTraceHead = 0, speedTraceCount = 0;
+unsigned int speedTraceOmitted = 0;
+float speedFitUs = 0;
+int speedFitInliers = 0, speedFitDits = 0, speedFitDahs = 0;
+
+void recordSpeedTrace(unsigned long mark, SpeedTraceStatus status) {
+  if (!(practiceSession & 1u)) {
+    return;
+  }
+  speedTrace[speedTraceHead] = {
+      (uint32_t)mark, speedFitUs, speedCandidate, ditUs,
+      (uint8_t)speedCount, (uint8_t)speedFitInliers, (uint8_t)speedFitDits,
+      (uint8_t)speedFitDahs, (uint8_t)speedConfirm, (uint8_t)speedSinceConfirm, status
+  };
+  speedTraceHead = (speedTraceHead + 1) % SPEED_TRACE_CAPACITY;
+  if (speedTraceCount < SPEED_TRACE_CAPACITY) {
+    speedTraceCount++;
+  } else {
+    speedTraceOmitted++;
+  }
+}
 
 void resetSpeedEvidence() {
   speedHead = speedCount = speedConfirm = speedSinceConfirm = 0;
@@ -158,6 +180,11 @@ float normalizedSpeedMark(unsigned long markUs, float trialDitUs) {
 bool fitSpeedWindow(float& candidate) {
   int bestCount = 0;
   float bestError = 1e9f;
+  int diagnosticCount = -1;
+  float diagnosticError = 1e9f, diagnosticUs = 0;
+  int diagnosticDits = 0, diagnosticDahs = 0;
+  speedFitUs = 0;
+  speedFitInliers = speedFitDits = speedFitDahs = 0;
   for (int i = 0; i < SPEED_WINDOW; i++) {
     for (int ticks = 1; ticks <= 3; ticks += 2) {
       float trialDitUs = (float)speedMarks[i] / ticks;
@@ -198,6 +225,13 @@ bool fitSpeedWindow(float& candidate) {
           error += residual;
         }
       }
+      if (inliers > diagnosticCount || (inliers == diagnosticCount && error < diagnosticError)) {
+        diagnosticCount = inliers;
+        diagnosticError = error;
+        diagnosticUs = trialDitUs;
+        diagnosticDits = dits;
+        diagnosticDahs = dahs;
+      }
       if (inliers < SPEED_INLIERS || dits < 2 || dahs < 2) {
         continue;
       }
@@ -205,8 +239,18 @@ bool fitSpeedWindow(float& candidate) {
         bestCount = inliers;
         bestError = error;
         candidate = inlierSum / inliers;
+        speedFitUs = candidate;
+        speedFitInliers = inliers;
+        speedFitDits = dits;
+        speedFitDahs = dahs;
       }
     }
+  }
+  if (!bestCount && diagnosticCount >= 0) {
+    speedFitUs = diagnosticUs;
+    speedFitInliers = diagnosticCount;
+    speedFitDits = diagnosticDits;
+    speedFitDahs = diagnosticDahs;
   }
   return bestCount > 0;
 }
@@ -262,6 +306,9 @@ void adaptSpeed(unsigned long mark) {
     speedCount++;
   }
   if (speedCount < SPEED_WINDOW) {
+    speedFitUs = 0;
+    speedFitInliers = speedFitDits = speedFitDahs = 0;
+    recordSpeedTrace(mark, SPEED_FILLING);
     return;
   }
   if (speedSinceConfirm < SPEED_WINDOW) {
@@ -271,14 +318,24 @@ void adaptSpeed(unsigned long mark) {
   float candidate = ditUs;
   if (!fitSpeedWindow(candidate)) {
     if (!speedConfirm || !speedWindowMatchesCandidate()) {
+      bool hadConfidence = speedConfirm != 0;
       speedConfirm = speedSinceConfirm = 0;
+      recordSpeedTrace(mark, hadConfidence ? SPEED_NO_FIT_RESET : SPEED_NO_FIT);
+    } else {
+      recordSpeedTrace(mark, SPEED_NO_FIT_RETAINED);
     }
     return;
   }
+  bool candidateChanged = speedConfirm &&
+      fabsf(candidate - speedCandidate) > SPEED_CANDIDATE_TOLERANCE * speedCandidate;
   if (!confirmSpeedCandidate(candidate)) {
+    recordSpeedTrace(mark, candidateChanged ? SPEED_CANDIDATE_RESTART : SPEED_CONFIRMING);
     return;
   }
+  bool markInlier = fabsf(normalizedSpeedMark(mark, candidate) - candidate) <=
+                    SPEED_TOLERANCE * candidate;
   updateTrustedSpeed(mark, candidate);
+  recordSpeedTrace(mark, markInlier ? SPEED_UPDATED : SPEED_MARK_OUTLIER);
 }
 
 // ---- keying quality: the dit-train reference ----
@@ -550,8 +607,20 @@ bool postPractice(const char* feedback, bool diagnostics) {
     for (int i = 0; i < practiceMarkCount; i++) {
       event.practiceMarks[i] = practiceMarks[i];
     }
+    event.speedTraceCount = speedTraceCount;
+    event.speedTraceOmitted = speedTraceOmitted;
+    for (int i = 0; i < speedTraceCount; i++) {
+      int index = (speedTraceHead + SPEED_TRACE_CAPACITY - speedTraceCount + i) %
+                  SPEED_TRACE_CAPACITY;
+      event.speedTrace[i] = speedTrace[index];
+    }
   }
-  return postEvent(event);
+  bool posted = postEvent(event);
+  if (posted && diagnostics) {
+    speedTraceHead = speedTraceCount = 0;
+    speedTraceOmitted = 0;
+  }
+  return posted;
 }
 
 const char* practicePatternFor(char c) {
@@ -640,6 +709,8 @@ void servicePracticePlayback(unsigned long nowUs) {
 void startPractice() {
   stopPracticePlayback();
   if (!practiceActive(practiceSession)) {
+    speedTraceHead = speedTraceCount = 0;
+    speedTraceOmitted = 0;
     practiceSession++;
     practiceState.store(practiceSession, std::memory_order_release);
     consecutiveOfflineVs = 0;
@@ -1572,6 +1643,32 @@ void printPracticeDiagnostics(const OutputEvent& event) {
   }
   if (event.practiceMarksTruncated) {
     Serial.print("\n  Further marks omitted; averages include all marks");
+  }
+  snprintf(line, sizeof line, "\nSpeed tracking: marks=%d omitted=%u", event.speedTraceCount,
+           event.speedTraceOmitted);
+  Serial.print(line);
+  for (int i = 0; i < event.speedTraceCount; i++) {
+    const SpeedTrace& trace = event.speedTrace[i];
+    const char* status = "unknown";
+    switch (trace.status) {
+      case SPEED_FILLING: status = "filling"; break;
+      case SPEED_NO_FIT: status = "no_fit"; break;
+      case SPEED_NO_FIT_RETAINED: status = "no_fit_confidence_retained"; break;
+      case SPEED_NO_FIT_RESET: status = "no_fit_confidence_reset"; break;
+      case SPEED_CONFIRMING: status = "confirming"; break;
+      case SPEED_CANDIDATE_RESTART: status = "candidate_changed"; break;
+      case SPEED_UPDATED: status = "accepted"; break;
+      case SPEED_MARK_OUTLIER: status = "new_mark_outlier"; break;
+    }
+    snprintf(line, sizeof line,
+             "\n  %d: mark_us=%lu window=%u fit_us=%lu inliers=%u dits=%u dahs=%u"
+             " candidate_us=%lu confirmations=%u fresh=%u trusted_us=%lu %s",
+             i + 1, (unsigned long)trace.markUs, (unsigned int)trace.windowCount,
+             (unsigned long)trace.fitUs, (unsigned int)trace.inliers,
+             (unsigned int)trace.dits, (unsigned int)trace.dahs,
+             (unsigned long)trace.candidateUs, (unsigned int)trace.confirmations,
+             (unsigned int)trace.freshMarks, (unsigned long)trace.trustedUs, status);
+    Serial.print(line);
   }
 }
 

@@ -270,6 +270,8 @@ void resetFixture() {
   keyboardState.store(0);
   practiceState.store(0);
   practiceSession = displayPracticeState = 0;
+  speedTraceHead = speedTraceCount = 0;
+  speedTraceOmitted = 0;
   practiceRandom = 0;
   resetPracticeAttempt();
   symbolDitSum = symbolDahSum = 0;
@@ -2604,6 +2606,76 @@ void testPracticeDiagnostics() {
   assert(serialText.find("2: dah mark_us=240000 gap_before_us=5320000") != std::string::npos);
 }
 
+void testPracticeSpeedTrace() {
+  resetFixture();
+  startPractice();
+  drainOutput();
+  testCore = 1;
+  feedSpeed(60000, 23);
+  assert(speedTraceCount == 23 && speedConfirm == 2 && ditUs == 80000);
+  assert(postPractice("TRACE", true));
+  assert(speedTraceCount == 0);
+  feedSpeed(60000, 1);
+  assert(speedConfirm == 3 && ditUs < 80000);
+  drainOutput();
+  assert(serialText.find("Speed tracking: marks=23 omitted=0") != std::string::npos);
+  assert(serialText.find("window=8 fit_us=60000 inliers=8 dits=4 dahs=4 candidate_us=60000 confirmations=2") !=
+         std::string::npos);
+  assert(serialText.find("trusted_us=80000 confirming") != std::string::npos);
+  testCore = 1;
+  assert(postPractice("TRACE", true));
+  drainOutput();
+  assert(serialText.find("confirmations=3 fresh=0 trusted_us=77600 accepted") != std::string::npos);
+
+  resetFixture();
+  startPractice();
+  drainOutput();
+  testCore = 1;
+  for (int i = 0; i < 8; i++) {
+    adaptSpeed(80000);
+  }
+  assert(speedTrace[(speedTraceHead + SPEED_TRACE_CAPACITY - 1) % SPEED_TRACE_CAPACITY].status ==
+         SPEED_NO_FIT);
+  assert(postPractice("TRACE", true));
+  drainOutput();
+  assert(serialText.find("window=8 fit_us=80000 inliers=8 dits=8 dahs=0") != std::string::npos);
+  assert(serialText.find("no_fit") != std::string::npos);
+
+  resetFixture();
+  startPractice();
+  drainOutput();
+  testCore = 1;
+  feedSpeed(60000, 8);
+  for (int i = 0; i < 8; i++) {
+    adaptSpeed(120000);
+  }
+  bool confidenceReset = false;
+  for (int i = 0; i < speedTraceCount; i++) {
+    confidenceReset |= speedTrace[i].status == SPEED_NO_FIT_RESET;
+  }
+  assert(confidenceReset && speedConfirm == 0);
+
+  resetFixture();
+  startPractice();
+  drainOutput();
+  keyCharacter("-...-", 80000);
+  assert(speedTraceCount == 5);
+  drainOutput();
+  testCore = 1;
+  assert(postPractice("TRACE", true));
+  drainOutput();
+  assert(serialText.find("Speed tracking: marks=5 omitted=0") != std::string::npos);
+
+  resetFixture();
+  startPractice();
+  drainOutput();
+  testCore = 1;
+  feedSpeed(60000, SPEED_TRACE_CAPACITY + 1);
+  assert(postPractice("TRACE", true));
+  drainOutput();
+  assert(serialText.find("Speed tracking: marks=64 omitted=1") != std::string::npos);
+}
+
 void testCallsignPractice() {
   resetFixture();
   decode("-.-.-");
@@ -3004,6 +3076,7 @@ int main() {
   testPracticeTargetPrefixes();
   testPracticeExtendedCallsign();
   testPracticeDiagnostics();
+  testPracticeSpeedTrace();
   testCallsignPractice();
   testPracticePixel();
   testPracticePixelTiming();
