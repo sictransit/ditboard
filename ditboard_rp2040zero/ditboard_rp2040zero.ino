@@ -60,7 +60,7 @@ const uint16_t DEFAULT_TONE_HZ = 600;
 const unsigned int MIN_TONE_UNITS = 2, MAX_TONE_UNITS = 30;
 const unsigned long DEBOUNCE_US = 3000;       // lockout after an accepted edge (see loop1())
 const uint8_t* const KEYBOARD_LAYOUT = KeyboardLayout_sv_SE; // match the host; use KeyboardLayout_en_US for US
-const char* const FIRMWARE_VERSION = "1.2.4";
+const char* const FIRMWARE_VERSION = "1.2.5";
 
 Adafruit_NeoPixel pixel(1, PIXEL_PIN, NEO_RGB + NEO_KHZ800);
 
@@ -743,15 +743,26 @@ void startPractice() {
 void finishPracticeAttempt(unsigned long nowUs) {
   practiceFinished = true;
   const char* feedback = "CHECK COPY";
+  char measuredFeedback[PRACTICE_FEEDBACK_CAPACITY];
   if (!practiceOverflow && !strcmp(practiceAttempt, practiceTarget)) {
     feedback = "COPY OK";
-    if (!paddleMode && practiceDitCount >= 4 && practiceDahCount >= 2 && practiceDitSum > 0) {
+    if (!paddleMode && practiceDitCount > 0 && practiceDahCount > 0 && practiceDitSum > 0) {
       float ratio = (practiceDahSum / practiceDahCount) / (practiceDitSum / practiceDitCount);
-      if (ratio < 2.65f) {
-        feedback = "AVG DAHS SHORT";
-      } else if (ratio > 3.5f) {
-        feedback = "AVG DAHS LONG";
+      if (practiceDitCount >= 4 && practiceDahCount >= 2) {
+        if (ratio < 2.65f) {
+          feedback = "AVG DAHS SHORT";
+        } else if (ratio > 3.5f) {
+          feedback = "AVG DAHS LONG";
+        }
       }
+      if (ratio >= 99.95f) {
+        snprintf(measuredFeedback, sizeof measuredFeedback, "%s >99:1", feedback);
+      } else {
+        unsigned int tenths = (unsigned int)(ratio * 10 + 0.5f);
+        snprintf(measuredFeedback, sizeof measuredFeedback, "%s %u.%u:1",
+                 feedback, tenths / 10, tenths % 10);
+      }
+      feedback = measuredFeedback;
     }
   }
   practiceFlash = strcmp(feedback, "CHECK COPY") ? 1 : 2;
