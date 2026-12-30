@@ -164,6 +164,11 @@ finishes. The display also shows:
   ratio is below 2.65 or above 3.5, respectively; or
 - `COPY OK` for a correct attempt without that timing indication. This does not guarantee perfect timing.
 
+For a correct straight-key attempt containing at least one dit and one dah, the result also shows
+the average dah-to-dit ratio, rounded to one decimal (for example, `COPY OK 3.0:1`).
+The ideal ratio is 3:1. Ratios above the display range are shown as `>99:1`.
+Paddle attempts do not show a ratio.
+
 Serial continues to report `CHECK COPY` when the decoded attempt does not match.
 Detailed practice diagnostics are off by default. Send `D` in the Serial monitor to toggle them
 on or off; the firmware confirms the new state. This command works in either keyboard or practice

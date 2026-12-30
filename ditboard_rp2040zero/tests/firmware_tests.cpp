@@ -2942,6 +2942,62 @@ void testPracticePixelTiming() {
   }
 }
 
+void testPracticeRatio() {
+  resetFixture();
+  startPractice();
+  drainOutput();
+  strcpy(practiceTarget, "S1A");
+  strcpy(practiceAttempt, "S1A");
+  practiceDitCount = 4;
+  practiceDahCount = 2;
+  practiceDitSum = 320000;
+  struct RatioCase {
+    float dahSum;
+    const char* feedback;
+  };
+  for (const auto& test : {
+           RatioCase{384000, "AVG DAHS SHORT 2.4:1"},
+           RatioCase{480000, "COPY OK 3.0:1"},
+           RatioCase{608000, "AVG DAHS LONG 3.8:1"},
+           RatioCase{16000000, "AVG DAHS LONG >99:1"}}) {
+    practiceDahSum = test.dahSum;
+    serialText.clear();
+    displayTextDraws.clear();
+    testCore = 1;
+    finishPracticeAttempt(testTime);
+    practiceDahSum = 0; // The queued result must own its measured ratio.
+    drainOutput();
+    assert(serialText.find(test.feedback) != std::string::npos);
+    assert(std::find_if(displayTextDraws.begin(), displayTextDraws.end(),
+                        [&](const DisplayTextDraw& draw) {
+      return draw.x == 0 && draw.y == 44 && draw.text == test.feedback &&
+             draw.x + 6 * (int)draw.text.size() <= 128;
+    }) != displayTextDraws.end());
+    assert(pixelRgb == 0x00ff00);
+  }
+
+  practiceDitCount = practiceDahCount = 1;
+  practiceDitSum = 80000;
+  practiceDahSum = 200000;
+  serialText.clear();
+  testCore = 1;
+  finishPracticeAttempt(testTime);
+  drainOutput();
+  assert(serialText.find("COPY OK 2.5:1") != std::string::npos);
+
+  for (int scenario = 0; scenario < 3; scenario++) {
+    paddleMode = scenario == 0;
+    practiceDahCount = scenario == 1 ? 0 : 1;
+    strcpy(practiceAttempt, scenario == 2 ? "S1" : "S1A");
+    serialText.clear();
+    testCore = 1;
+    finishPracticeAttempt(testTime);
+    drainOutput();
+    assert(serialText.find(scenario == 2 ? "CHECK COPY" : "COPY OK") != std::string::npos);
+    assert(serialText.find(":1") == std::string::npos);
+  }
+}
+
 void testPracticeDisplay() {
   resetFixture();
   testCore = 0;
@@ -3130,6 +3186,7 @@ int main() {
   testCallsignPractice();
   testPracticePixel();
   testPracticePixelTiming();
+  testPracticeRatio();
   testPracticeDisplay();
   testMetronomeDisplay();
   testSpeed();
